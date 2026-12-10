@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.3.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.3.0)**（iPhone / iOS 17.0+，含 SSH 代理）
+**最新版本：[v0.4.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.4.0)**（iPhone / iOS 17.0+，含多标签 / 书签 / 历史 / 下载）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
@@ -190,7 +190,8 @@ scripts/
 - [ ] v0.2 按 IP 自动匹配时区 / 语言（IP 地理库）
 - [x] v0.3 远端 Chromium agent：Windows/macOS 上跑 `agent/`，通过 CDP 串流操作真正的 Chromium，可直接驱动上游 `VirtualBrowser.exe`（`workerId` → `--worker-id`），获得 100% 一致的 Chromium 指纹
 - [x] v0.3 iOS 端接入远端 agent：设置里填地址与令牌，画面按归一化坐标转发触摸，横向拖拽=鼠标拖选，纵向拖拽=滚轮
-- [ ] v0.4 SSH 公钥认证 / 跳板机；远端模式音频转发、多客户端、TLS 隧道
+- [ ] v0.5 IP 协议强制（自动 / IPv4 / IPv6）：把 WebView 流量改道到内置 SOCKS5，由 App 控制 DNS 解析与连接
+- [ ] v0.5 SSH 公钥认证 / 跳板机；远端模式音频转发、多客户端、TLS 隧道
 - [ ] v0.4 已签名 IPA 流水线（付费账号 + UDID 描述文件 + App Store Connect API Key）
 
 ## 已知问题
