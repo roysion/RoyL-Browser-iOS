@@ -50,6 +50,7 @@ struct ProfileRow: View {
 struct ProfileListView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showingSettings = false
+    @State private var showingRemote = false
     @State private var editing: Profile?
     @State private var running: Profile?
 
@@ -110,7 +111,12 @@ struct ProfileListView: View {
                     Image(systemName: "gearshape")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    showingRemote = true
+                } label: {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                }
                 Button {
                     let profile = store.add()
                     editing = profile
@@ -121,6 +127,9 @@ struct ProfileListView: View {
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView().environmentObject(store)
+        }
+        .sheet(isPresented: $showingRemote) {
+            RemoteConnectView().environmentObject(store)
         }
         .sheet(item: $editing) { profile in
             ProfileEditView(profile: profile).environmentObject(store)
@@ -135,6 +144,7 @@ struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var showingImport = false
+    @State private var showingRemote = false
     @State private var showingClearConfirm = false
 
     var body: some View {
@@ -158,6 +168,14 @@ struct SettingsView: View {
                         showingImport = true
                     } label: {
                         Label("导入环境（粘贴 JSON）", systemImage: "square.and.arrow.down")
+                    }
+                }
+
+                Section("远端") {
+                    Button {
+                        showingRemote = true
+                    } label: {
+                        Label("远端 Chromium（真引擎）", systemImage: "antenna.radiowaves.left.and.right")
                     }
                 }
 
@@ -204,6 +222,9 @@ struct SettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showingRemote) {
+                RemoteConnectView().environmentObject(store)
             }
             .sheet(isPresented: $showingImport) {
                 ImportView { text, replace in
