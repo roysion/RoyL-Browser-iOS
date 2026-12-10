@@ -7,6 +7,14 @@ options:
   groupSortPosition: top
   generateEmptyDirectories: false
 
+packages:
+  SwiftNIOSSH:
+    url: https://github.com/apple/swift-nio-ssh.git
+    from: 0.15.4
+  SwiftNIO:
+    url: https://github.com/apple/swift-nio.git
+    from: 2.81.0
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -20,6 +28,13 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
+    dependencies:
+      - package: SwiftNIOSSH
+        product: NIOSSH
+      - package: SwiftNIO
+        product: NIOPosix
+      - package: SwiftNIO
+        product: NIOCore
     sources:
       - path: Sources
         excludes:

@@ -38,6 +38,7 @@
 | 多环境管理（增删改、克隆、分组、导入导出） | ✅ 已实现 |
 | 每环境独立存储（`WKWebsiteDataStore(forIdentifier:)`） | ✅ 已实现 |
 | 每环境独立代理（HTTP / HTTPS / SOCKS5，含账号密码） | ✅ 已实现 |
+| **SSH 代理**（App 内建 SSH 动态转发 → 本地 SOCKS5） | ✅ 已实现 |
 | 指纹注入引擎（UA / UA-CH / 时区 / 语言 / 屏幕 / Canvas / WebGL / Audio / ClientRects / DNT / WebRTC / 地理定位） | ✅ 已实现 |
 | 内置指纹自检页（Canvas / WebGL 哈希、UA-CH、时区偏移） | ✅ 已实现 |
 | Cookie 导入 | ✅ 已实现 |
@@ -78,7 +79,8 @@
 | `window.innerWidth/innerHeight` | ❌ | 等于真实视口，与伪装的 `screen` 尺寸存在差异（已知风险） |
 | `Accept-Language` 请求头 | ❌ | WKWebView 不允许按 WebView 改；只能改 JS 侧 `navigator.language` |
 | 代理 | ✅ | HTTP CONNECT / HTTPS / SOCKS5，支持账号密码，**无需越狱、无需付费开发者权限** |
-| SSH / 其他代理协议 | 🚧 | 需要内置本地隧道，规划中 |
+| SSH 代理 | ✅ | App 内建 SSH 隧道（NIOSSH），本地 SOCKS5 → SSH `direct-tcpip`，WebKit 全程走隧道；密码认证 |
+| SSH 密钥认证 / 多跳 | 🚧 | 目前只支持密码认证；密钥认证与跳板机在规划中 |
 
 > 结论：JS 层指纹可以做到「看着像 Windows Chrome」，但专业反检测系统（CreepJS、Pixelscan、Cloudflare 等）仍可能识别出 WebKit 特征。期望值是"降低关联度"，不是"绝对隐身"。
 
@@ -182,7 +184,7 @@ scripts/
 ## 路线图
 
 - [x] v0.1 多环境 + 指纹注入 + 独立代理 + 未签名 IPA
-- [ ] v0.2 SSH 代理（内置本地 CONNECT 隧道 → NIOSSH）
+- [x] v0.2 SSH 代理：App 内建 SSH 隧道（NIOSSH 直连转发），本地 SOCKS5 交给 WebKit
 - [ ] v0.2 按 IP 自动匹配时区 / 语言（IP 地理库）
 - [x] v0.3 远端 Chromium agent：Windows/macOS 上跑 `agent/`，通过 CDP 串流操作真正的 Chromium，可直接驱动上游 `VirtualBrowser.exe`（`workerId` → `--worker-id`），获得 100% 一致的 Chromium 指纹
 - [x] v0.3 iOS 端接入远端 agent：设置里填地址与令牌，画面按归一化坐标转发触摸，横向拖拽=鼠标拖选，纵向拖拽=滚轮

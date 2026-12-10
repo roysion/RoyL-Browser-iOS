@@ -23,12 +23,15 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 一个浏览器窗口 = 一个环境实例
+/// 一个浏览器窗口 = 一个环境实例。
+/// 代理（尤其是 SSH 隧道）需要异步建立，所以 WKWebView 在 prepare() 之后才创建，
+/// 避免"隧道还没起来，页面已经直连出去"的泄漏。
 final class BrowserEngine: NSObject, ObservableObject {
     let profile: Profile
     let session: WebSession
-    let webView: WKWebView
 
+    @Published private(set) var webView: WKWebView?
+    @Published var preparing = true
     @Published var addressText: String = ""
     @Published var pageTitle: String = ""
     @Published var isLoading: Bool = false
@@ -45,29 +48,47 @@ final class BrowserEngine: NSObject, ObservableObject {
     private var observations: [NSKeyValueObservation] = []
 
     init(profile: Profile) {
-        let session = WebSession(profile: profile)
         self.profile = profile
-        self.session = session
-        self.webView = WKWebView(frame: .zero, configuration: session.configuration)
+        self.session = WebSession(profile: profile)
         super.init()
-
-        webView.customUserAgent = profile.effectiveUA
-        webView.allowsBackForwardNavigationGestures = true
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        session.configuration.userContentController.add(WeakScriptMessageHandler(self), name: "royl")
-
-        proxyMessage = session.proxyMessage
         addressText = profile.homepage
-        bindObservers()
-        openStartPage()
+        proxyMessage = "准备中…"
     }
 
     deinit {
         observations.forEach { $0.invalidate() }
     }
 
-    private func bindObservers() {
+    /// 建立代理隧道 → 创建 WKWebView → 打开起始页
+    func prepare() async {
+        guard webView == nil else { return }
+        preparing = true
+        lastError = nil
+
+        let proxy = await session.activateProxy()
+        proxyMessage = proxy.message
+        guard proxy.ok else {
+            preparing = false
+            lastError = proxy.message
+            return
+        }
+
+        let webView = WKWebView(frame: .zero, configuration: session.configuration)
+        webView.customUserAgent = profile.effectiveUA
+        webView.allowsBackForwardNavigationGestures = true
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        session.configuration.userContentController.add(WeakScriptMessageHandler(self), name: "royl")
+
+        self.webView = webView
+        bindObservers(webView)
+        preparing = false
+
+        session.importCookiesIfNeeded()
+        openStartPage()
+    }
+
+    private func bindObservers(_ webView: WKWebView) {
         observations.append(webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
             guard let self else { return }
             let value = change.newValue ?? 0
@@ -80,7 +101,7 @@ final class BrowserEngine: NSObject, ObservableObject {
         })
         observations.append(webView.observe(\.url, options: [.new]) { [weak self] _, change in
             guard let self else { return }
-            let value = change.newValue ?? nil
+            let value: URL? = change.newValue ?? nil
             DispatchQueue.main.async {
                 if let url = value, url.absoluteString != "about:blank" {
                     self.addressText = url.absoluteString
@@ -102,10 +123,12 @@ final class BrowserEngine: NSObject, ObservableObject {
     // MARK: - 导航
 
     func openStartPage() {
+        guard let webView else { return }
         webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
     }
 
     func load(url: URL) {
+        guard let webView else { return }
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
     }
 
@@ -127,10 +150,10 @@ final class BrowserEngine: NSObject, ObservableObject {
         }
     }
 
-    func goBack() { webView.goBack() }
-    func goForward() { webView.goForward() }
-    func reload() { webView.reload() }
-    func stop() { webView.stopLoading() }
+    func goBack() { webView?.goBack() }
+    func goForward() { webView?.goForward() }
+    func reload() { webView?.reload() }
+    func stop() { webView?.stopLoading() }
 
     func clearEnvironmentData(completion: @escaping () -> Void) {
         session.clearAllData(completion: completion)
@@ -139,6 +162,10 @@ final class BrowserEngine: NSObject, ObservableObject {
     // MARK: - 指纹检测
 
     func runProbe() {
+        guard let webView else {
+            probeError = "页面尚未就绪"
+            return
+        }
         probeError = nil
         webView.evaluateJavaScript(FingerprintProbe.script()) { [weak self] result, error in
             guard let self else { return }
@@ -195,7 +222,6 @@ extension BrowserEngine: WKNavigationDelegate {
             decisionHandler(.allow)
             return
         }
-        // 非 http(s) 一律交给系统（如 tel: mailto:）
         if let scheme = url.scheme?.lowercased(),
            scheme != "http", scheme != "https", scheme != "about", scheme != "file", scheme != "data" {
             if navigationAction.navigationType == .linkActivated {
@@ -215,7 +241,6 @@ extension BrowserEngine: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // 弹窗在同一个视图里打开
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
             webView.load(URLRequest(url: url))
         }
@@ -286,7 +311,7 @@ extension BrowserEngine: WKScriptMessageHandler {
     }
 }
 
-// MARK: - 找到最顶层控制器（用于弹窗）
+// MARK: - 顶层控制器
 
 func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

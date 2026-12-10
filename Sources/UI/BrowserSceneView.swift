@@ -25,16 +25,23 @@ struct BrowserSceneView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            WebContainer(webView: engine.webView)
-                .background(Color.black)
-                .overlay(alignment: .top) {
-                    if engine.isLoading && engine.progress < 1 {
-                        ProgressView(value: max(engine.progress, 0.02))
-                            .progressViewStyle(.linear)
-                            .tint(Color.orange)
-                            .frame(height: 2)
-                    }
+            Group {
+                if let webView = engine.webView {
+                    WebContainer(webView: webView)
+                        .background(Color.black)
+                        .overlay(alignment: .top) {
+                            if engine.isLoading && engine.progress < 1 {
+                                ProgressView(value: max(engine.progress, 0.02))
+                                    .progressViewStyle(.linear)
+                                    .tint(Color.orange)
+                                    .frame(height: 2)
+                            }
+                        }
+                } else {
+                    preparingView
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let error = engine.lastError {
                 Text(error)
                     .font(.caption2)
@@ -58,10 +65,44 @@ struct BrowserSceneView: View {
                 addressField = newValue
             }
         }
+        .task {
+            await engine.prepare()
+        }
         .onAppear {
             addressField = engine.addressText
-            engine.session.importCookiesIfNeeded()
         }
+    }
+
+    private var preparingView: some View {
+        VStack(spacing: 14) {
+            if engine.preparing {
+                ProgressView().tint(.white)
+                Text(engine.proxyMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            } else {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.orange)
+                Text(engine.lastError ?? "环境启动失败")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                Button("重试") {
+                    Task { await engine.prepare() }
+                }
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .background(Color.orange, in: Capsule())
+                .foregroundStyle(.black)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
     }
 
     private var header: some View {

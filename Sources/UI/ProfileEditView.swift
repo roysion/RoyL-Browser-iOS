@@ -6,6 +6,8 @@ struct ProfileEditView: View {
 
     @State private var draft: Profile
     @State private var pastedProxy = ""
+    @State private var sshTesting = false
+    @State private var sshTestResult: String?
 
     init(profile: Profile) {
         _draft = State(initialValue: profile)
@@ -178,11 +180,35 @@ struct ProfileEditView: View {
                     SecureField("可选", text: $draft.proxy.password)
                         .multilineTextAlignment(.trailing)
                 }
+
+                if draft.proxy.proto == .ssh {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("SSH 动态转发：App 会在手机本地启动 SOCKS5，把 WebKit 的全部流量经 SSH 隧道转发到目标站点的 443 端口。仅支持密码认证，主机密钥首次连接自动信任。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            testSSH()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if sshTesting { ProgressView().controlSize(.small) }
+                                Text(sshTesting ? "测试中…" : "测试 SSH 隧道")
+                            }
+                            .font(.footnote.weight(.semibold))
+                        }
+                        .disabled(sshTesting || !draft.proxy.isUsable)
+                        if let result = sshTestResult {
+                            Text(result)
+                                .font(.caption2)
+                                .foregroundStyle(result.hasPrefix("成功") ? Color.green : Color.red)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         } header: {
             Text("代理")
         } footer: {
-            Text("每个环境使用独立的 WKWebsiteDataStore，代理按环境隔离。支持 HTTP CONNECT 与 SOCKS5（含账号密码）。")
+            Text("每个环境使用独立的 WKWebsiteDataStore，代理按环境隔离。支持 HTTP CONNECT、SOCKS5（含账号密码）与 SSH 动态转发。")
         }
     }
 
@@ -381,6 +407,28 @@ struct ProfileEditView: View {
             Text("危险操作")
         } footer: {
             Text("环境 ID：\(draft.id.uuidString)")
+        }
+    }
+
+    private func testSSH() {
+        sshTestResult = nil
+        sshTesting = true
+        let key = "test-\(draft.id.uuidString)"
+        let host = draft.proxy.host.trimmingCharacters(in: .whitespaces)
+        let port = draft.proxy.port
+        let user = draft.proxy.username
+        let pass = draft.proxy.password
+        Task {
+            do {
+                let localPort = try await SSHTunnelManager.shared.start(
+                    key: key, host: host, port: port, username: user, password: pass
+                )
+                sshTestResult = "成功：本地 SOCKS5 127.0.0.1:\(localPort)，加密隧道已建立"
+            } catch {
+                sshTestResult = "失败：\(error.localizedDescription)"
+            }
+            sshTesting = false
+            SSHTunnelManager.shared.stop(key: key)
         }
     }
 

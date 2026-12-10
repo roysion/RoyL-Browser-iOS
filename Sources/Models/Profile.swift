@@ -22,8 +22,18 @@ enum ProxyProtocol: String, Codable, CaseIterable, Identifiable {
     case http = "HTTP"
     case https = "HTTPS"
     case socks5 = "SOCKS5"
+    case ssh = "SSH"
 
     var id: String { rawValue }
+
+    var detail: String {
+        switch self {
+        case .http: return "HTTP CONNECT 代理"
+        case .https: return "TLS 加密的 HTTP CONNECT 代理"
+        case .socks5: return "SOCKS5 代理"
+        case .ssh: return "SSH 动态转发（App 内建隧道，本地 SOCKS5）"
+        }
+    }
 }
 
 struct ProxySettings: Codable, Hashable {
@@ -45,6 +55,9 @@ struct ProxySettings: Codable, Hashable {
         case .remote: return remoteAPI.isEmpty ? "API 提取" : "API"
         case .custom:
             guard isUsable else { return "未填写" }
+            if proto == .ssh {
+                return "SSH \(username)@\(host):\(port)"
+            }
             return "\(proto.rawValue) \(host):\(port)"
         }
     }

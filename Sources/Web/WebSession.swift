@@ -7,8 +7,8 @@ final class WebSession {
     let profile: Profile
     let store: WKWebsiteDataStore
     let configuration: WKWebViewConfiguration
-    let proxyMessage: String
-    let proxyOK: Bool
+    private(set) var proxyMessage: String = "直连"
+    private(set) var proxyOK: Bool = true
 
     init(profile: Profile) {
         self.profile = profile
@@ -19,9 +19,7 @@ final class WebSession {
         let store = WKWebsiteDataStore(forIdentifier: identifier)
         self.store = store
 
-        let proxyResult = ProxyApplier.apply(profile.proxy, to: store)
-        self.proxyMessage = proxyResult.message
-        self.proxyOK = proxyResult.ok
+        // 代理在 activateProxy() 里异步应用（SSH 需要先建隧道）
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
@@ -37,6 +35,14 @@ final class WebSession {
         configuration.userContentController = controller
 
         self.configuration = configuration
+    }
+
+    /// 应用该环境的代理（SSH 会先建立隧道），必须在创建 WKWebView 之前调用
+    func activateProxy() async -> (ok: Bool, message: String) {
+        let result = await ProxyApplier.apply(profile.proxy, to: store, tunnelKey: profile.storageKey)
+        proxyMessage = result.message
+        proxyOK = result.ok
+        return (result.ok, result.message)
     }
 
     /// 导入用户提供的 Cookie JSON（数组：[{name,value,domain,path,secure,httpOnly,expires}]）
