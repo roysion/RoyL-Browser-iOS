@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -23,45 +24,56 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 一个浏览器窗口 = 一个环境实例。
-/// 代理（尤其是 SSH 隧道）需要异步建立，所以 WKWebView 在 prepare() 之后才创建，
-/// 避免"隧道还没起来，页面已经直连出去"的泄漏。
+/// 一个环境 = 一个 BrowserEngine，内部可以开多个标签页
 final class BrowserEngine: NSObject, ObservableObject {
     let profile: Profile
     let session: WebSession
 
-    @Published private(set) var webView: WKWebView?
+    @Published private(set) var tabs: [BrowserTab] = []
+    @Published var activeTabID: UUID?
     @Published var preparing = true
-    @Published var addressText: String = ""
-    @Published var pageTitle: String = ""
-    @Published var isLoading: Bool = false
-    @Published var progress: Double = 0
-    @Published var canGoBack: Bool = false
-    @Published var canGoForward: Bool = false
     @Published var proxyMessage: String = ""
+    @Published var lastError: String?
     @Published var probeRows: [ProbeRow] = []
     @Published var probeError: String?
     @Published var showProbeSheet = false
-    @Published var lastError: String?
-    @Published var consoleLines: [String] = []
+    @Published var showBookmarks = false
+    @Published var showHistory = false
+    @Published var showDownloads = false
+    @Published var toast: String?
 
-    private var observations: [NSKeyValueObservation] = []
+    private var observations: [UUID: [NSKeyValueObservation]] = [:]
+    private var cancellables = Set<AnyCancellable>()
+    private var downloadItems: [ObjectIdentifier: UUID] = [:]
+    private var downloadProgressObservations: [UUID: NSKeyValueObservation] = [:]
+    private var toastTimer: Timer?
+
+    var activeTab: BrowserTab? {
+        guard let activeTabID else { return tabs.first }
+        return tabs.first { $0.id == activeTabID } ?? tabs.first
+    }
+
+    var canGoBack: Bool { activeTab?.canGoBack ?? false }
+    var canGoForward: Bool { activeTab?.canGoForward ?? false }
+    var isLoading: Bool { activeTab?.isLoading ?? false }
+    var progress: Double { activeTab?.progress ?? 0 }
+    var addressText: String { activeTab?.urlString ?? "" }
 
     init(profile: Profile) {
         self.profile = profile
         self.session = WebSession(profile: profile)
         super.init()
-        addressText = profile.homepage
         proxyMessage = "准备中…"
     }
 
     deinit {
-        observations.forEach { $0.invalidate() }
+        observations.values.forEach { $0.forEach { $0.invalidate() } }
     }
 
-    /// 建立代理隧道 → 创建 WKWebView → 打开起始页
+    // MARK: - 生命周期
+
     func prepare() async {
-        guard webView == nil else { return }
+        guard tabs.isEmpty else { return }
         preparing = true
         lastError = nil
 
@@ -73,69 +85,125 @@ final class BrowserEngine: NSObject, ObservableObject {
             return
         }
 
-        let webView = WKWebView(frame: .zero, configuration: session.configuration)
+        session.importCookiesIfNeeded()
+        _ = openTab(startPage: true)
+        preparing = false
+    }
+
+    // MARK: - 标签页
+
+    @discardableResult
+    func openTab(startPage: Bool = true, url: URL? = nil) -> BrowserTab {
+        let configuration = session.makeTabConfiguration()
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "royl")
+        let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.customUserAgent = profile.effectiveUA
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        session.configuration.userContentController.add(WeakScriptMessageHandler(self), name: "royl")
 
-        self.webView = webView
-        bindObservers(webView)
-        preparing = false
+        let tab = BrowserTab(webView: webView)
+        tabs.append(tab)
+        activeTabID = tab.id
+        bind(tab)
 
-        session.importCookiesIfNeeded()
-        openStartPage()
+        if let url {
+            webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
+        } else if startPage {
+            webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
+        }
+        return tab
     }
 
-    private func bindObservers(_ webView: WKWebView) {
-        observations.append(webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
-            guard let self else { return }
+    func closeTab(_ tab: BrowserTab) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        observations[tab.id]?.forEach { $0.invalidate() }
+        observations.removeValue(forKey: tab.id)
+        tab.webView.stopLoading()
+        tab.webView.navigationDelegate = nil
+        tab.webView.uiDelegate = nil
+        tabs.remove(at: index)
+
+        if tabs.isEmpty {
+            activeTabID = nil
+            return
+        }
+        if activeTabID == tab.id {
+            let next = min(index, tabs.count - 1)
+            activeTabID = tabs[next].id
+        }
+    }
+
+    func selectTab(_ tab: BrowserTab) {
+        activeTabID = tab.id
+    }
+
+    func closeAllTabs() {
+        for tab in tabs { closeTab(tab) }
+    }
+
+    private func bind(_ tab: BrowserTab) {
+        tab.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        let webView = tab.webView
+        var list: [NSKeyValueObservation] = []
+
+        list.append(webView.observe(\.estimatedProgress, options: [.new]) { [weak tab] _, change in
             let value = change.newValue ?? 0
-            DispatchQueue.main.async { self.progress = value }
+            DispatchQueue.main.async { tab?.progress = value }
         })
-        observations.append(webView.observe(\.title, options: [.new]) { [weak self] _, change in
-            guard let self else { return }
+        list.append(webView.observe(\.title, options: [.new]) { [weak tab] _, change in
             let value = change.newValue ?? ""
-            DispatchQueue.main.async { self.pageTitle = value ?? "" }
+            DispatchQueue.main.async { tab?.title = value ?? "" }
         })
-        observations.append(webView.observe(\.url, options: [.new]) { [weak self] _, change in
-            guard let self else { return }
+        list.append(webView.observe(\.url, options: [.new]) { [weak tab] _, change in
             let value: URL? = change.newValue ?? nil
             DispatchQueue.main.async {
                 if let url = value, url.absoluteString != "about:blank" {
-                    self.addressText = url.absoluteString
+                    tab?.urlString = url.absoluteString
                 }
             }
         })
-        observations.append(webView.observe(\.canGoBack, options: [.new]) { [weak self] _, change in
-            guard let self else { return }
+        list.append(webView.observe(\.isLoading, options: [.new]) { [weak tab] _, change in
             let value = change.newValue ?? false
-            DispatchQueue.main.async { self.canGoBack = value }
+            DispatchQueue.main.async { tab?.isLoading = value }
         })
-        observations.append(webView.observe(\.canGoForward, options: [.new]) { [weak self] _, change in
-            guard let self else { return }
+        list.append(webView.observe(\.canGoBack, options: [.new]) { [weak tab] _, change in
             let value = change.newValue ?? false
-            DispatchQueue.main.async { self.canGoForward = value }
+            DispatchQueue.main.async { tab?.canGoBack = value }
         })
+        list.append(webView.observe(\.canGoForward, options: [.new]) { [weak tab] _, change in
+            let value = change.newValue ?? false
+            DispatchQueue.main.async { tab?.canGoForward = value }
+        })
+        observations[tab.id] = list
     }
 
-    // MARK: - 导航
+    // MARK: - 导航（作用于当前标签页）
+
+    func goBack() { activeTab?.webView.goBack() }
+    func goForward() { activeTab?.webView.goForward() }
+    func reload() { activeTab?.webView.reload() }
+    func stop() { activeTab?.webView.stopLoading() }
 
     func openStartPage() {
-        guard let webView else { return }
-        webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
+        guard let tab = activeTab else { return }
+        tab.webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
     }
 
     func load(url: URL) {
-        guard let webView else { return }
-        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
+        guard let tab = activeTab else {
+            _ = openTab(startPage: false, url: url)
+            return
+        }
+        tab.webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
     }
 
     func submit(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-
         if let url = URL(string: text), let scheme = url.scheme, scheme.hasPrefix("http") {
             load(url: url)
             return
@@ -150,19 +218,44 @@ final class BrowserEngine: NSObject, ObservableObject {
         }
     }
 
-    func goBack() { webView?.goBack() }
-    func goForward() { webView?.goForward() }
-    func reload() { webView?.reload() }
-    func stop() { webView?.stopLoading() }
+    // MARK: - 书签
 
-    func clearEnvironmentData(completion: @escaping () -> Void) {
-        session.clearAllData(completion: completion)
+    var isCurrentBookmarked: Bool {
+        guard let url = activeTab?.urlString, url.hasPrefix("http") else { return false }
+        return BookmarkStore.shared.contains(url)
+    }
+
+    func toggleBookmark() {
+        guard let tab = activeTab, tab.urlString.hasPrefix("http") else {
+            showToast("当前页面不能加书签")
+            return
+        }
+        let store = BookmarkStore.shared
+        if store.contains(tab.urlString) {
+            store.remove(url: tab.urlString)
+            showToast("已取消书签")
+        } else if store.add(url: tab.urlString, title: tab.title) != nil {
+            showToast("已加入书签")
+        }
+    }
+
+    // MARK: - 提示
+
+    func showToast(_ text: String) {
+        toast = text
+        objectWillChange.send()
+        toastTimer?.invalidate()
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.toast = nil
+            }
+        }
     }
 
     // MARK: - 指纹检测
 
     func runProbe() {
-        guard let webView else {
+        guard let webView = activeTab?.webView else {
             probeError = "页面尚未就绪"
             return
         }
@@ -187,31 +280,52 @@ final class BrowserEngine: NSObject, ObservableObject {
             }
         }
     }
+
+    func clearEnvironmentData(completion: @escaping () -> Void) {
+        session.clearAllData(completion: completion)
+    }
+
+    // MARK: - 下载
+
+    private func prepareDownload(_ download: WKDownload) -> UUID {
+        let id = UUID()
+        downloadItems[ObjectIdentifier(download)] = id
+        let observation = download.progress.observe(\.fractionCompleted, options: [.new]) { progress, _ in
+            let value = progress.fractionCompleted
+            DispatchQueue.main.async {
+                DownloadStore.shared.update(id: id, progress: value)
+            }
+        }
+        downloadProgressObservations[id] = observation
+        return id
+    }
 }
 
 // MARK: - WKNavigationDelegate
 
 extension BrowserEngine: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        isLoading = true
         lastError = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isLoading = false
+        guard let tab = tabs.first(where: { $0.webView === webView }) else { return }
         if let url = webView.url, url.absoluteString != "about:blank",
            !url.absoluteString.hasPrefix("https://start.royl.local") {
-            addressText = url.absoluteString
+            tab.urlString = url.absoluteString
         }
+        HistoryStore.shared.record(
+            profileID: profile.storageKey,
+            url: tab.urlString,
+            title: tab.title
+        )
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        isLoading = false
         lastError = error.localizedDescription
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        isLoading = false
         lastError = error.localizedDescription
     }
 
@@ -232,6 +346,67 @@ extension BrowserEngine: WKNavigationDelegate {
         }
         decisionHandler(.allow)
     }
+
+    // MARK: 下载
+
+    func webView(_ webView: WKWebView,
+                 navigationAction: WKNavigationAction,
+                 didBecome download: WKDownload) {
+        download.delegate = self
+        _ = prepareDownload(download)
+    }
+
+    func webView(_ webView: WKWebView,
+                 navigationResponse: WKNavigationResponse,
+                 didBecome download: WKDownload) {
+        download.delegate = self
+        _ = prepareDownload(download)
+    }
+}
+
+// MARK: - WKDownloadDelegate
+
+extension BrowserEngine: WKDownloadDelegate {
+    func download(_ download: WKDownload,
+                  decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        let directory = DownloadStore.downloadsDirectory()
+        var name = suggestedFilename.isEmpty ? "download" : suggestedFilename
+        name = name.replacingOccurrences(of: "/", with: "_")
+        var candidate = directory.appendingPathComponent(name)
+        var counter = 1
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            let base = (name as NSString).deletingPathExtension
+            let ext = (name as NSString).pathExtension
+            let next = ext.isEmpty ? "\(base)-\(counter)" : "\(base)-\(counter).\(ext)"
+            candidate = directory.appendingPathComponent(next)
+            counter += 1
+        }
+
+        let id = downloadItems[ObjectIdentifier(download)] ?? UUID()
+        downloadItems[ObjectIdentifier(download)] = id
+        DownloadStore.shared.add(
+            DownloadItem(id: id, filename: candidate.lastPathComponent, localURL: candidate)
+        )
+        completionHandler(candidate)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let id = downloadItems[ObjectIdentifier(download)] else { return }
+        DownloadStore.shared.update(id: id, state: .finished, progress: 1)
+        downloadProgressObservations[id]?.invalidate()
+        downloadProgressObservations.removeValue(forKey: id)
+        showToast("下载完成")
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard let id = downloadItems[ObjectIdentifier(download)] else { return }
+        DownloadStore.shared.update(id: id, state: .failed)
+        downloadProgressObservations[id]?.invalidate()
+        downloadProgressObservations.removeValue(forKey: id)
+        showToast("下载失败：\(error.localizedDescription)")
+    }
 }
 
 // MARK: - WKUIDelegate
@@ -241,8 +416,9 @@ extension BrowserEngine: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            webView.load(URLRequest(url: url))
+        // target=_blank：按当前环境的配置新开一个标签页
+        if let url = navigationAction.request.url {
+            _ = openTab(startPage: false, url: url)
         }
         return nil
     }
@@ -302,11 +478,6 @@ extension BrowserEngine: WKScriptMessageHandler {
         if text == "__probe__" {
             runProbe()
             showProbeSheet = true
-            return
-        }
-        consoleLines.append(text)
-        if consoleLines.count > 200 {
-            consoleLines.removeFirst(consoleLines.count - 200)
         }
     }
 }

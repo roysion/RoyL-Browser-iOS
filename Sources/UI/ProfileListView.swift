@@ -135,7 +135,7 @@ struct ProfileListView: View {
             ProfileEditView(profile: profile).environmentObject(store)
         }
         .fullScreenCover(item: $running) { profile in
-            BrowserSceneView(profile: profile)
+            BrowserSceneView(profile: profile).environmentObject(store)
         }
     }
 }

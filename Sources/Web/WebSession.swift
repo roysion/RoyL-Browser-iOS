@@ -6,7 +6,6 @@ import WebKit
 final class WebSession {
     let profile: Profile
     let store: WKWebsiteDataStore
-    let configuration: WKWebViewConfiguration
     private(set) var proxyMessage: String = "直连"
     private(set) var proxyOK: Bool = true
 
@@ -21,6 +20,11 @@ final class WebSession {
 
         // 代理在 activateProxy() 里异步应用（SSH 需要先建隧道）
 
+    }
+
+    /// 每个标签页需要独立的 configuration（WKWebView 会复制它），
+    /// 但共享同一个 WKWebsiteDataStore，保证同环境内的 Cookie 互通。
+    func makeTabConfiguration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -33,8 +37,7 @@ final class WebSession {
             controller.addUserScript(script)
         }
         configuration.userContentController = controller
-
-        self.configuration = configuration
+        return configuration
     }
 
     /// 应用该环境的代理（SSH 会先建立隧道），必须在创建 WKWebView 之前调用
