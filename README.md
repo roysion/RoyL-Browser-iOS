@@ -39,7 +39,8 @@
 | 内置指纹自检页（Canvas / WebGL 哈希、UA-CH、时区偏移） | ✅ 已实现 |
 | Cookie 导入 | ✅ 已实现 |
 | GitHub Actions 出未签名 IPA | ✅ 已实现 |
-| 远端 Chromium 控制端（真正 Chromium 指纹） | 🚧 规划中 |
+| 远端 Chromium agent（真 Chromium 指纹，Node 22 + CDP 串流） | ✅ 已实现（见 [agent/](agent/)） |
+| iOS 端「远端环境」连接界面 | 🚧 进行中 |
 
 ## 为什么需要"重写"而不是"移植"
 
@@ -110,6 +111,18 @@ Actions → build-ipa → Run workflow
 - `RoyLBrowser-unsigned.ipa`（Sideloadly / AltStore 用）
 - `RoyLBrowser-unsigned.app.zip`（其他重签工具用）
 
+## 远端模式（真 Chromium 指纹）
+
+本地模式受限于 WebKit；如果要和桌面指纹浏览器完全一致，用仓库里的 `agent/`：
+
+```bash
+cd agent && npm install && npm start
+# 终端会打印 http://192.168.x.x:8765 和令牌，填到 iPhone 端即可
+```
+
+它把一台电脑上的 Chromium（或上游 `VirtualBrowser.exe`）按环境启动，用 CDP 把画面串流给手机、
+把触摸/键盘转发回浏览器，指纹与代理完全由那个 Chromium 负责。协议与字段见 [agent/README.md](agent/README.md)。
+
 ## 项目结构
 
 ```
@@ -123,6 +136,9 @@ Sources/
 Resources/
   injection.js          指纹注入引擎（约 700 行）
   Assets.xcassets/      图标与强调色
+agent/                  远端 Chromium agent（Node 22，零构建，仅依赖 ws）
+  src/                  CDP 客户端 / 驱动 / 会话 / HTTP+WS 服务
+  test/                 11 个用例（协议 + 坐标换算 + 认证注入 + 串流回执）
 docs/
   FEASIBILITY.md        上游源码分析 + iOS 可行性论证
 scripts/
@@ -165,7 +181,9 @@ scripts/
 - [x] v0.1 多环境 + 指纹注入 + 独立代理 + 未签名 IPA
 - [ ] v0.2 SSH 代理（内置本地 CONNECT 隧道 → NIOSSH）
 - [ ] v0.2 按 IP 自动匹配时区 / 语言（IP 地理库）
-- [ ] v0.3 远端 Chromium 控制端：Windows/macOS 上跑一个小 agent，iPhone 通过 CDP 串流操作真正的 Chromium（可直接驱动上游 `VirtualBrowser.exe`，获得 100% 一致的 Chromium 指纹）
+- [x] v0.3 远端 Chromium agent：Windows/macOS 上跑 `agent/`，通过 CDP 串流操作真正的 Chromium，可直接驱动上游 `VirtualBrowser.exe`（`workerId` → `--worker-id`），获得 100% 一致的 Chromium 指纹
+- [ ] v0.3 iOS 端接入远端 agent（画面 + 触摸 + 键盘）
+- [ ] v0.4 音频转发、多客户端、TLS 隧道
 - [ ] v0.4 已签名 IPA 流水线（付费账号 + UDID 描述文件 + App Store Connect API Key）
 
 ## 已知问题

@@ -8,3 +8,8 @@ out/
 *.dSYM.zip
 .DS_Store
 xcuserdata/
+node_modules/
+agent/.royl/
+agent/.royl-smoke/
+package-lock.json
+!agent/package-lock.json

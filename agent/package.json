@@ -1,0 +1,18 @@
+{
+  "name": "royl-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "RoyL 远端 Chromium 控制端：把一台电脑上的 Chromium / VirtualBrowser 变成 iPhone 可远程操作的环境",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
