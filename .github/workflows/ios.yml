@@ -58,20 +58,6 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
             ENABLE_BITCODE=NO \
-            -showBuildSettings -quiet > /dev/null
-
-          xcodebuild \
-            -project RoyLBrowser.xcodeproj \
-            -scheme RoyLBrowser \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_ENTITLEMENTS="" \
-            ENABLE_BITCODE=NO \
             build
 
       - name: Package unsigned IPA

@@ -63,3 +63,17 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsArbitraryLoadsInWebContent: true
           NSAllowsLocalNetworking: true
+
+schemes:
+  RoyLBrowser:
+    build:
+      targets:
+        RoyLBrowser: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

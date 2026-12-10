@@ -16,7 +16,8 @@ final class WebSession {
         let identifier = UUID(uuidString: profile.storageKey) ?? UUID()
         // 注意：默认共享 store 会忽略代理配置，必须使用独立 store。
         // 持久化 store 让环境数据在 App 重启后仍然保留。
-        self.store = WKWebsiteDataStore(forIdentifier: identifier)
+        let store = WKWebsiteDataStore(forIdentifier: identifier)
+        self.store = store
 
         let proxyResult = ProxyApplier.apply(profile.proxy, to: store)
         self.proxyMessage = proxyResult.message

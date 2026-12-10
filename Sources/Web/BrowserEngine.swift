@@ -38,14 +38,16 @@ final class BrowserEngine: NSObject, ObservableObject {
     @Published var proxyMessage: String = ""
     @Published var probeRows: [ProbeRow] = []
     @Published var probeError: String?
+    @Published var showProbeSheet = false
     @Published var lastError: String?
     @Published var consoleLines: [String] = []
 
     private var observations: [NSKeyValueObservation] = []
 
     init(profile: Profile) {
+        let session = WebSession(profile: profile)
         self.profile = profile
-        self.session = WebSession(profile: profile)
+        self.session = session
         self.webView = WKWebView(frame: .zero, configuration: session.configuration)
         super.init()
 
@@ -260,6 +262,11 @@ extension BrowserEngine: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         guard let text = message.body as? String else { return }
+        if text == "__probe__" {
+            runProbe()
+            showProbeSheet = true
+            return
+        }
         consoleLines.append(text)
         if consoleLines.count > 200 {
             consoleLines.removeFirst(consoleLines.count - 200)

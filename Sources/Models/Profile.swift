@@ -188,9 +188,11 @@ struct Profile: Identifiable, Codable, Hashable {
         payload["clientRectsNoise"] = clientRectsNoise
         payload["webrtc"] = webrtcMode
         payload["dnt"] = dnt
-        payload["geo"] = geoMode == "custom"
-            ? ["lat": geoLat, "lon": geoLon]
-            : ["lat": NSNull(), "lon": NSNull()]
+        var geoPayload: [String: Any] = ["lat": NSNull(), "lon": NSNull()]
+        if geoMode == "custom" {
+            geoPayload = ["lat": geoLat, "lon": geoLon]
+        }
+        payload["geo"] = geoPayload
         payload["voices"] = voices
         payload["isMobile"] = isMobile
         payload["maxTouchPoints"] = isMobile ? 5 : 0

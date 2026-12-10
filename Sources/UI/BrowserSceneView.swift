@@ -17,7 +17,6 @@ struct BrowserSceneView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var engine: BrowserEngine
     @State private var addressField: String = ""
-    @State private var showProbe = false
 
     init(profile: Profile) {
         _engine = StateObject(wrappedValue: BrowserEngine(profile: profile))
@@ -49,7 +48,7 @@ struct BrowserSceneView: View {
             toolbar
         }
         .background(Color.black.ignoresSafeArea())
-        .sheet(isPresented: $showProbe) {
+        .sheet(isPresented: $engine.showProbeSheet) {
             FingerprintCheckView(rows: engine.probeRows, error: engine.probeError) {
                 engine.runProbe()
             }
@@ -111,7 +110,7 @@ struct BrowserSceneView: View {
             barButton("house", enabled: true) { engine.openStartPage() }
             barButton("shield.lefthalf.filled", enabled: true) {
                 engine.runProbe()
-                showProbe = true
+                engine.showProbeSheet = true
             }
             barButton(engine.isLoading ? "xmark" : "arrow.clockwise", enabled: true) {
                 if engine.isLoading { engine.stop() } else { engine.reload() }

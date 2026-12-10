@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 
-@MainActor
 final class AppStore: ObservableObject {
     @Published var profiles: [Profile] = []
     @Published var banner: String?
