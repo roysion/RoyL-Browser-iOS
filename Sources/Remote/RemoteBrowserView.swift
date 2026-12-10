@@ -221,7 +221,7 @@ struct RemoteBrowserView: View {
                         let point = normalized(value.startLocation, in: size)
                         client.send([
                             "t": "mouse", "type": "down",
-                            "x": point.x, "y": point.y, "button": "left"
+                            "x": Double(point.x), "y": Double(point.y), "button": "left"
                         ])
                     } else {
                         dragMode = .scroll
@@ -231,7 +231,7 @@ struct RemoteBrowserView: View {
                 switch dragMode {
                 case .mouse:
                     let point = normalized(value.location, in: size)
-                    client.send(["t": "mouse", "type": "move", "x": point.x, "y": point.y, "button": "left"])
+                    client.send(["t": "mouse", "type": "move", "x": Double(point.x), "y": Double(point.y), "button": "left"])
                 case .scroll:
                     scrollAccum += dy
                     let step: CGFloat = 26
@@ -239,7 +239,7 @@ struct RemoteBrowserView: View {
                         let delta = scrollAccum > 0 ? step : -step
                         scrollAccum -= delta
                         let point = normalized(value.location, in: size)
-                        client.wheel(deltaY: Double(-delta * 4), x: point.x, y: point.y)
+                        client.wheel(deltaY: Double(-delta * 4), x: Double(point.x), y: Double(point.y))
                     }
                 default:
                     break
@@ -257,9 +257,9 @@ struct RemoteBrowserView: View {
                 let point = normalized(value.location, in: size)
                 switch dragMode {
                 case .tapCandidate:
-                    client.tap(x: point.x, y: point.y)
+                    client.tap(x: Double(point.x), y: Double(point.y))
                 case .mouse:
-                    client.send(["t": "mouse", "type": "up", "x": point.x, "y": point.y, "button": "left"])
+                    client.send(["t": "mouse", "type": "up", "x": Double(point.x), "y": Double(point.y), "button": "left"])
                 default:
                     break
                 }
