@@ -228,7 +228,11 @@ extension BrowserEngine: WKUIDelegate {
                  completionHandler: @escaping () -> Void) {
         let alert = UIAlertController(title: webView.url?.host, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
-        topViewController()?.present(alert, animated: true)
+        if let host = topViewController() {
+            host.present(alert, animated: true)
+        } else {
+            completionHandler()
+        }
     }
 
     func webView(_ webView: WKWebView,
@@ -238,7 +242,11 @@ extension BrowserEngine: WKUIDelegate {
         let alert = UIAlertController(title: webView.url?.host, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
         alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
-        topViewController()?.present(alert, animated: true)
+        if let host = topViewController() {
+            host.present(alert, animated: true)
+        } else {
+            completionHandler(true)
+        }
     }
 
     func webView(_ webView: WKWebView,
@@ -252,7 +260,11 @@ extension BrowserEngine: WKUIDelegate {
         alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in
             completionHandler(alert.textFields?.first?.text)
         })
-        topViewController()?.present(alert, animated: true)
+        if let host = topViewController() {
+            host.present(alert, animated: true)
+        } else {
+            completionHandler(nil)
+        }
     }
 }
 
