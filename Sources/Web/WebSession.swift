@@ -1,0 +1,118 @@
+import Foundation
+import WebKit
+
+/// 一个环境对应一个 WebSession：独立的 WKWebsiteDataStore（Cookie/缓存/存储完全隔离）
+/// + 独立的代理 + 独立的注入脚本。
+final class WebSession {
+    let profile: Profile
+    let store: WKWebsiteDataStore
+    let configuration: WKWebViewConfiguration
+    let proxyMessage: String
+    let proxyOK: Bool
+
+    init(profile: Profile) {
+        self.profile = profile
+
+        let identifier = UUID(uuidString: profile.storageKey) ?? UUID()
+        // 注意：默认共享 store 会忽略代理配置，必须使用独立 store。
+        // 持久化 store 让环境数据在 App 重启后仍然保留。
+        self.store = WKWebsiteDataStore(forIdentifier: identifier)
+
+        let proxyResult = ProxyApplier.apply(profile.proxy, to: store)
+        self.proxyMessage = proxyResult.message
+        self.proxyOK = proxyResult.ok
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.suppressesIncrementalRendering = false
+
+        let controller = WKUserContentController()
+        for script in InjectionBuilder.userScripts(for: profile) {
+            controller.addUserScript(script)
+        }
+        configuration.userContentController = controller
+
+        self.configuration = configuration
+    }
+
+    /// 导入用户提供的 Cookie JSON（数组：[{name,value,domain,path,secure,httpOnly,expires}]）
+    func importCookiesIfNeeded(completion: (() -> Void)? = nil) {
+        let raw = profile.cookiesJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            completion?()
+            return
+        }
+        guard let data = raw.data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              !list.isEmpty else {
+            completion?()
+            return
+        }
+
+        var cookies: [HTTPCookie] = []
+        for item in list {
+            let name = item["name"] as? String ?? ""
+            let value = item["value"] as? String ?? ""
+            let domain = item["domain"] as? String ?? ""
+            let path = item["path"] as? String ?? "/"
+            guard !name.isEmpty, !domain.isEmpty else { continue }
+            var properties: [HTTPCookiePropertyKey: Any] = [
+                .name: name,
+                .value: value,
+                .domain: domain,
+                .path: path
+            ]
+            if let secure = item["secure"] as? Bool, secure {
+                properties[.secure] = "TRUE"
+            }
+            if let httpOnly = item["httpOnly"] as? Bool, httpOnly {
+                properties[HTTPCookiePropertyKey(rawValue: "HttpOnly")] = "TRUE"
+            }
+            if let expires = item["expires"] as? Double {
+                properties[.expires] = Date(timeIntervalSince1970: expires)
+            } else if let expires = item["expires"] as? Int {
+                properties[.expires] = Date(timeIntervalSince1970: TimeInterval(expires))
+            }
+            if let cookie = HTTPCookie(properties: properties) {
+                cookies.append(cookie)
+            }
+        }
+
+        guard !cookies.isEmpty else {
+            completion?()
+            return
+        }
+        let group = DispatchGroup()
+        for cookie in cookies {
+            group.enter()
+            store.httpCookieStore.setCookie(cookie) {
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            completion?()
+        }
+    }
+
+    /// 清空该环境全部数据（Cookie、缓存、IndexedDB、localStorage…）
+    func clearAllData(completion: @escaping () -> Void) {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let since = Date(timeIntervalSince1970: 0)
+        store.removeData(ofTypes: types, modifiedSince: since) {
+            DispatchQueue.main.async { completion() }
+        }
+    }
+
+    static func wipeStore(identifier: String, completion: @escaping () -> Void) {
+        guard let uuid = UUID(uuidString: identifier) else {
+            completion()
+            return
+        }
+        WKWebsiteDataStore.remove(forIdentifier: uuid) { _ in
+            DispatchQueue.main.async { completion() }
+        }
+    }
+}

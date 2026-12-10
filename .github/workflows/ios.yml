@@ -1,0 +1,101 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Resources/**"
+      - "project.yml"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+    inputs:
+      note:
+        description: "备注（可选）"
+        required: false
+        default: ""
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          sudo xcode-select -switch /Applications/Xcode.app || true
+          xcodebuild -version
+          xcodebuild -showsdks | sed -n '1,40p'
+          ls /Applications | grep -i xcode || true
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project RoyLBrowser.xcodeproj \
+            -scheme RoyLBrowser \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            ENABLE_BITCODE=NO \
+            -showBuildSettings -quiet > /dev/null
+
+          xcodebuild \
+            -project RoyLBrowser.xcodeproj \
+            -scheme RoyLBrowser \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            ENABLE_BITCODE=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "APP_PATH=$APP_PATH"
+          test -n "$APP_PATH"
+          rm -rf out Payload
+          mkdir -p out/Payload
+          cp -R "$APP_PATH" out/Payload/
+          # keep a raw .app zip too, useful for AltStore / resigning tooling
+          (cd out && zip -qry ../RoyLBrowser-unsigned.ipa Payload)
+          (cd build/Build/Products/Release-iphoneos && zip -qry ../../../RoyLBrowser-unsigned.app.zip "$(basename "$APP_PATH")")
+          ls -lh RoyLBrowser-unsigned.ipa
+          shasum -a 256 RoyLBrowser-unsigned.ipa | tee RoyLBrowser-unsigned.ipa.sha256
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoyLBrowser-unsigned-ipa
+          path: |
+            RoyLBrowser-unsigned.ipa
+            RoyLBrowser-unsigned.ipa.sha256
+            RoyLBrowser-unsigned.app.zip
+          if-no-files-found: error
+          retention-days: 90
