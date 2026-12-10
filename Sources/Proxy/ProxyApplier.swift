@@ -83,6 +83,8 @@ enum ProxyApplier {
             configuration = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: tlsOptions)
         case .http:
             configuration = ProxyConfiguration(httpCONNECTProxy: endpoint)
+        case .ssh:
+            return Result(ok: false, message: "SSH 代理需要异步建立隧道")
         }
 
         if !settings.username.isEmpty || !settings.password.isEmpty {
