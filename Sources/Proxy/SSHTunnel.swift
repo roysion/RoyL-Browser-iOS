@@ -260,7 +260,8 @@ final class SOCKS5ServerHandler: ChannelInboundHandler {
             reply.writeBytes([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
             context.writeAndFlush(NIOAny(reply), promise: nil)
             self.flushBufferToChild(context: context)
-        }.whenFailure { [weak self] error in
+        }
+        promise.futureResult.whenFailure { [weak self] error in
             guard let self else { return }
             self.connectTimeout?.cancel()
             self.connectTimeout = nil
