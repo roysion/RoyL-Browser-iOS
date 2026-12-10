@@ -1,0 +1,55 @@
+name: ssh-tunnel-test
+
+on:
+  push:
+    paths:
+      - "Sources/Proxy/SSHTunnel.swift"
+      - "ssh-test/**"
+      - ".github/workflows/ssh-tunnel.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ssh-tunnel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tunnel:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 sshd 与 python
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openssh-server python3 curl
+
+      - name: 启动 sshd（密码认证 + 允许转发）
+        run: |
+          mkdir -p /run/sshd
+          ssh-keygen -A > /dev/null
+          id -u testuser >/dev/null 2>&1 || useradd -m -s /bin/bash testuser
+          echo 'testuser:testpass' | chpasswd
+          grep -q '^PasswordAuthentication yes' /etc/ssh/sshd_config || echo 'PasswordAuthentication yes' >> /etc/ssh/sshd_config
+          grep -q '^AllowTcpForwarding yes' /etc/ssh/sshd_config || echo 'AllowTcpForwarding yes' >> /etc/ssh/sshd_config
+          /usr/sbin/sshd -p 2222
+          sleep 2
+          echo "sshd ready"
+
+      - name: 启动 HTTP 源站
+        run: |
+          mkdir -p /tmp/www
+          echo ROYL_OK > /tmp/www/index.html
+          nohup python3 -m http.server 8081 --directory /tmp/www > /tmp/http.log 2>&1 &
+          sleep 2
+          curl -s http://127.0.0.1:8081/index.html
+
+      - name: 编译并做真实 SSH 隧道联调
+        working-directory: ssh-test
+        run: |
+          set -euo pipefail
+          mkdir -p Sources/Harness
+          cp ../Sources/Proxy/SSHTunnel.swift Sources/Harness/
+          swift build -c release
+          ./.build/release/ssh-tunnel-harness
