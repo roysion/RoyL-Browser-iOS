@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.1.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/download/v0.1.0/RoyLBrowser-unsigned.ipa)**（492 KB，iPhone / iOS 17.0+）
+**最新版本：[v0.2.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.2.0)**（iPhone / iOS 17.0+）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 每次代码更新后，Actions 会自动重新构建（Artifacts：`RoyLBrowser-unsigned-ipa`）。
