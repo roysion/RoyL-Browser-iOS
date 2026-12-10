@@ -13,8 +13,8 @@ enum ProxyApplier {
 
     static func apply(_ settings: ProxySettings, to store: WKWebsiteDataStore) -> Result {
         guard settings.isUsable else {
-            // 清空代理 = 直连
-            store.proxyConfigurations = nil
+            // 清空代理 = 直连（该属性在 Swift 里为非可选数组）
+            store.proxyConfigurations = []
             return Result(ok: true, message: "直连")
         }
 
