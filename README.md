@@ -24,6 +24,9 @@
 **最新版本：[v0.2.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.2.0)**（iPhone / iOS 17.0+）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
+
+有 Ad Hoc / 企业证书时，可以完全不用 Mac 直接签名（zsign + 一行脚本），
+见 [docs/SIGNING.md](docs/SIGNING.md)：`scripts/sign_ipa.sh` 会自动读取描述文件里的 App ID 并改写 bundle id。
 每次代码更新后，Actions 会自动重新构建（Artifacts：`RoyLBrowser-unsigned-ipa`）。
 
 ---
