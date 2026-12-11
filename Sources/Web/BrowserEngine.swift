@@ -43,6 +43,9 @@ final class BrowserEngine: NSObject, ObservableObject {
     @Published var showBookmarks = false
     @Published var showHistory = false
     @Published var showDownloads = false
+    @Published var diagnostic: String?
+    @Published var showDiagnostic = false
+    @Published var slowLoading = false
     @Published var toast: String?
 
     private var observations: [UUID: [NSKeyValueObservation]] = [:]
@@ -117,6 +120,52 @@ final class BrowserEngine: NSObject, ObservableObject {
             webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
         }
         return tab
+    }
+
+    /// 网络诊断：在当前页面里 fetch 一个探针地址，把结果和代理信息一起返回
+    func diagnose() async {
+        var lines: [String] = []
+        lines.append("代理：\(proxyMessage)")
+        lines.append("当前地址：\(activeTab?.urlString.isEmpty == false ? activeTab!.urlString : "（起始页）")")
+        if let tab = activeTab {
+            let script = """
+            (async () => {
+              const started = Date.now();
+              try {
+                const res = await fetch('https://www.bing.com/generate_204?t=' + started, { cache: 'no-store' });
+                return 'HTTP ' + res.status + ' · ' + (Date.now() - started) + 'ms';
+              } catch (e) {
+                return 'FAIL ' + (e && e.message ? e.message : String(e)) + ' · ' + (Date.now() - started) + 'ms';
+              }
+            })()
+            """
+            let result = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                tab.webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { outcome in
+                    switch outcome {
+                    case let .success(value): continuation.resume(returning: value as? String ?? "无返回")
+                    case let .failure(error): continuation.resume(returning: "JS 失败：\(error.localizedDescription)")
+                    }
+                }
+            }
+            lines.append("探针 fetch：\(result)")
+            if tab.isStartPage, let empty = Optional(""), empty.isEmpty {
+                lines.append("提示：起始页为本地 HTML，页面内 fetch 仍然走同一网络栈。")
+            }
+            lines.append("加载状态：\(tab.isLoading ? "进行中" : "已结束")")
+            if let error = lastError { lines.append("最近错误：\(error)") }
+        } else {
+            lines.append("没有打开任何标签页")
+        }
+        diagnostic = lines.joined(separator: "\n")
+        showDiagnostic = true
+    }
+
+    func startSlowTimer() {
+        slowLoading = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.activeTab?.isLoading == true else { return }
+            self.slowLoading = true
+        }
     }
 
     /// 退出环境：暂停所有媒体、结束全屏播放、停止加载，避免后台继续出声
@@ -332,6 +381,7 @@ final class BrowserEngine: NSObject, ObservableObject {
 extension BrowserEngine: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         lastError = nil
+        startSlowTimer()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -358,7 +408,10 @@ extension BrowserEngine: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        lastError = error.localizedDescription
+        let code = (error as NSError).code
+        // -999 是主动取消（例如快速连续导航），不当作错误展示
+        if code == -999 { return }
+        lastError = "\(error.localizedDescription)（\(code)）"
     }
 
     func webView(_ webView: WKWebView,

@@ -16,6 +16,7 @@ struct BrowserSceneView: View {
         VStack(spacing: 0) {
             tabStrip
             addressBar
+            statusBar
             Group {
                 if engine.preparing {
                     preparingView
@@ -93,6 +94,11 @@ struct BrowserSceneView: View {
         }
         .sheet(isPresented: $engine.showDownloads) {
             DownloadsView()
+        }
+        .sheet(isPresented: $engine.showDiagnostic) {
+            DiagnosticView(text: engine.diagnostic ?? "无数据") {
+                Task { await engine.diagnose() }
+            }
         }
     }
 
@@ -211,6 +217,39 @@ struct BrowserSceneView: View {
         .background(Color(red: 0.05, green: 0.06, blue: 0.09))
     }
 
+    @ViewBuilder
+    private var statusBar: some View {
+        if let error = engine.lastError {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                Text(error)
+                    .font(.system(size: 11))
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button("诊断") { Task { await engine.diagnose() } }
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.red.opacity(0.10))
+        } else if engine.slowLoading && (engine.activeTab?.isLoading ?? false) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("加载较慢，可能是代理不通")
+                    .font(.system(size: 11))
+                Spacer(minLength: 4)
+                Button("诊断") { Task { await engine.diagnose() } }
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.06))
+        }
+    }
+
     // MARK: - 底栏
 
     private var toolbar: some View {
@@ -223,6 +262,9 @@ struct BrowserSceneView: View {
             barButton("book", enabled: true) { engine.showBookmarks = true }
             barButton("clock.arrow.circlepath", enabled: true) { engine.showHistory = true }
             barButton("arrow.down.circle", enabled: true) { engine.showDownloads = true }
+            barButton("waveform.path.ecg", enabled: true) {
+                Task { await engine.diagnose() }
+            }
             barButton("shield.lefthalf.filled", enabled: true) {
                 engine.runProbe()
                 engine.showProbeSheet = true
