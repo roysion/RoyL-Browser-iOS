@@ -1,8 +1,15 @@
 import Foundation
 import SwiftUI
 
+struct ActiveEnvironment: Identifiable {
+    let profile: Profile
+    let engine: BrowserEngine
+    var id: UUID { profile.id }
+}
+
 struct ProfileRow: View {
     let profile: Profile
+    var isRunning: Bool = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -38,6 +45,17 @@ struct ProfileRow: View {
 
             Spacer(minLength: 4)
 
+            if isRunning {
+                VStack(spacing: 2) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 6, height: 6)
+                    Text("运行中")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.green)
+                }
+            }
+
             Image(systemName: "chevron.right")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.tertiary)
@@ -52,7 +70,8 @@ struct ProfileListView: View {
     @State private var showingSettings = false
     @State private var showingRemote = false
     @State private var editing: Profile?
-    @State private var running: Profile?
+    @State private var active: ActiveEnvironment?
+    @ObservedObject private var runtime = EnvironmentRuntime.shared
 
     @ObservedObject private var updates = UpdateCenter.shared
 
@@ -77,9 +96,12 @@ struct ProfileListView: View {
                 Section {
                     ForEach(store.profiles.filter { $0.group == group }) { profile in
                         Button {
-                            running = profile
+                            active = ActiveEnvironment(
+                                profile: profile,
+                                engine: runtime.engine(for: profile)
+                            )
                         } label: {
-                            ProfileRow(profile: profile)
+                            ProfileRow(profile: profile, isRunning: runtime.isRunning(profile.id))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("envCell")
@@ -101,6 +123,13 @@ struct ProfileListView: View {
                                 Label("克隆", systemImage: "plus.square.on.square")
                             }
                             .tint(.gray)
+                            if runtime.isRunning(profile.id) {
+                                Button(role: .destructive) {
+                                    runtime.close(profile.id)
+                                } label: {
+                                    Label("关闭环境", systemImage: "stop.circle")
+                                }
+                            }
                         }
                     }
                 } header: {
@@ -151,8 +180,9 @@ struct ProfileListView: View {
         .sheet(item: $editing) { profile in
             ProfileEditView(profile: profile).environmentObject(store)
         }
-        .fullScreenCover(item: $running) { profile in
-            BrowserSceneView(profile: profile).environmentObject(store)
+        .fullScreenCover(item: $active) { item in
+            BrowserSceneView(engine: item.engine) { active = nil }
+                .environmentObject(store)
         }
     }
 }

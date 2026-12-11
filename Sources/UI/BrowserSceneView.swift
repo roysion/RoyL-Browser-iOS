@@ -5,12 +5,9 @@ import WebKit
 struct BrowserSceneView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: AppStore
-    @StateObject private var engine: BrowserEngine
+    @ObservedObject var engine: BrowserEngine
     @State private var addressField: String = ""
-
-    init(profile: Profile) {
-        _engine = StateObject(wrappedValue: BrowserEngine(profile: profile))
-    }
+    var onMinimize: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -211,9 +208,14 @@ struct BrowserSceneView: View {
             .buttonStyle(.plain)
 
             Button {
-                dismiss()
+                engine.shutdownMedia()
+                if let onMinimize {
+                    onMinimize()
+                } else {
+                    dismiss()
+                }
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 30, height: 30)
@@ -308,23 +310,26 @@ struct BrowserSceneView: View {
             barButton(engine.isLoading ? "xmark" : "arrow.clockwise", enabled: true) {
                 if engine.isLoading { engine.stop() } else { engine.reload() }
             }
-            barButton("book", enabled: true) { engine.showBookmarks = true }
-            barButton("clock.arrow.circlepath", enabled: true) { engine.showHistory = true }
-            barButton("arrow.down.circle", enabled: true) { engine.showDownloads = true }
-            barButton("magnifyingglass", enabled: true) {
-                engine.showFindBar.toggle()
-                if engine.showFindBar, !engine.findText.isEmpty {
-                    engine.find(engine.findText)
-                }
-            }
-            barButton("doc.on.doc", enabled: true) { engine.copyCurrentLink() }
-            barButton("square.and.arrow.up", enabled: true) { engine.showShareSheet = true }
-            barButton("waveform.path.ecg", enabled: true) {
-                Task { await engine.diagnose() }
-            }
             barButton("shield.lefthalf.filled", enabled: true) {
                 engine.runProbe()
                 engine.showProbeSheet = true
+            }
+            Menu {
+                Button { engine.showFindBar.toggle() } label: { Label("站内查找", systemImage: "magnifyingglass") }
+                Button { engine.copyCurrentLink() } label: { Label("复制链接", systemImage: "doc.on.doc") }
+                Button { engine.showShareSheet = true } label: { Label("分享", systemImage: "square.and.arrow.up") }
+                Button { engine.showBookmarks = true } label: { Label("书签", systemImage: "book") }
+                Button { engine.showHistory = true } label: { Label("历史记录", systemImage: "clock.arrow.circlepath") }
+                Button { engine.showDownloads = true } label: { Label("下载", systemImage: "arrow.down.circle") }
+                Divider()
+                Button { Task { await engine.diagnose() } } label: { Label("网络诊断", systemImage: "waveform.path.ecg") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .contentShape(Rectangle())
             }
         }
         .padding(.top, 4)
