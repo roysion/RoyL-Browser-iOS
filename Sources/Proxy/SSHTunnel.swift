@@ -119,23 +119,57 @@ final class SSHChildRelayHandler: ChannelInboundHandler {
 
 // MARK: - 上游：SSH direct-tcpip
 
-/// 把本地 SOCKS5 请求转成 SSH `direct-tcpip` 通道
+/// 把本地 SOCKS5 请求转成 SSH `direct-tcpip` 通道。
+/// 指定 IP 协议族时，域名在**手机侧**按该族解析后传 IP 字面量给 sshd，
+/// 这样 sshd 只能连该族的地址（否则出口协议族由服务器决定）。
 final class SSHUpstream: SOCKSUpstream {
     private let handler: NIOSSHHandler
     private let transport: Channel
+    private let family: Int32?
 
-    init(handler: NIOSSHHandler, transport: Channel) {
+    init(handler: NIOSSHHandler, transport: Channel, family: Int32? = nil) {
         self.handler = handler
         self.transport = transport
+        self.family = family
     }
 
-    var label: String { "SSH 隧道" }
+    var label: String {
+        family == nil ? "SSH 隧道" : "SSH 隧道（手机侧 \(DNSResolver.familyName(family)) 解析）"
+    }
 
     func open(host: String, port: Int, local: Channel) -> EventLoopFuture<UpstreamHandle> {
+        let eventLoop = transport.eventLoop
+        let promise = eventLoop.makePromise(of: UpstreamHandle.self)
+
+        // 自动 / 已经是 IP 字面量：直接交给 sshd
+        guard let family, (try? SocketAddress(ipAddress: host, port: port)) == nil else {
+            openResolved(host: host, port: port, local: local, promise: promise)
+            return promise.futureResult
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let address = try DNSResolver.resolveFirst(host: host, port: port, family: family)
+                let target = address.ipAddress ?? host
+                eventLoop.execute {
+                    self.openResolved(host: target, port: port, local: local, promise: promise)
+                }
+            } catch {
+                eventLoop.execute { promise.fail(error) }
+            }
+        }
+        return promise.futureResult
+    }
+
+    private func openResolved(
+        host: String,
+        port: Int,
+        local: Channel,
+        promise: EventLoopPromise<UpstreamHandle>
+    ) {
         guard let origin = local.remoteAddress ?? local.localAddress ?? transport.remoteAddress else {
-            return local.eventLoop.makeFailedFuture(
-                SSHTunnelError(message: "无法获取本地连接地址")
-            )
+            promise.fail(SSHTunnelError(message: "无法获取本地连接地址"))
+            return
         }
 
         let channelPromise = transport.eventLoop.makePromise(of: Channel.self)
@@ -147,13 +181,25 @@ final class SSHUpstream: SOCKSUpstream {
             nil
         )
 
-        return channelPromise.futureResult.flatMapThrowing { channel in
-            try channel.pipeline.syncOperations.addHandler(SSHChildRelayHandler(peer: local))
-            return UpstreamHandle(channel: channel) { buffer in
-                channel.writeAndFlush(
-                    SSHChannelData(type: .channel, data: .byteBuffer(buffer)),
-                    promise: nil
-                )
+        channelPromise.futureResult.whenComplete { result in
+            switch result {
+            case let .success(channel):
+                do {
+                    try channel.pipeline.syncOperations.addHandler(SSHChildRelayHandler(peer: local))
+                    promise.succeed(
+                        UpstreamHandle(channel: channel) { buffer in
+                            channel.writeAndFlush(
+                                SSHChannelData(type: .channel, data: .byteBuffer(buffer)),
+                                promise: nil
+                            )
+                        }
+                    )
+                } catch {
+                    channel.close(promise: nil)
+                    promise.fail(error)
+                }
+            case let .failure(error):
+                promise.fail(error)
             }
         }
     }
@@ -167,6 +213,7 @@ final class SSHTunnel {
     let port: Int
     let username: String
     private let password: String
+    private let family: Int32?
     private let group: MultiThreadedEventLoopGroup
 
     private var sshChannel: Channel?
@@ -178,7 +225,8 @@ final class SSHTunnel {
 
     var onError: ((String) -> Void)?
 
-    init(host: String, port: Int, username: String, password: String) {
+    init(host: String, port: Int, username: String, password: String, family: Int32? = nil) {
+        self.family = family
         self.host = host
         self.port = port
         self.username = username
@@ -229,7 +277,7 @@ final class SSHTunnel {
             throw SSHTunnelError(message: "SSH 握手初始化失败：\(error.localizedDescription)")
         }
 
-        let upstream = SSHUpstream(handler: sshHandler, transport: channel)
+        let upstream = SSHUpstream(handler: sshHandler, transport: channel, family: family)
         let proxy = LocalProxy(group: group, upstream: upstream)
         do {
             localPort = try await proxy.start()
@@ -274,8 +322,10 @@ final class SSHTunnelManager {
         host: String,
         port: Int,
         username: String,
-        password: String
+        password: String,
+        family: Int32? = nil
     ) async throws -> Int {
+        let key = family.map { "\(key)|\($0)" } ?? key
         lock.lock()
         if let existing = tunnels[key], existing.isRunning, existing.localPort > 0 {
             let port = existing.localPort
@@ -288,7 +338,7 @@ final class SSHTunnelManager {
         lock.unlock()
         stale?.stop()
 
-        let tunnel = SSHTunnel(host: host, port: port, username: username, password: password)
+        let tunnel = SSHTunnel(host: host, port: port, username: username, password: password, family: family)
         tunnel.onError = { [weak self] message in
             self?.setFailure(key: key, message: message)
         }

@@ -30,7 +30,8 @@ enum ProxyApplier {
                     host: settings.host.trimmingCharacters(in: .whitespacesAndNewlines),
                     port: settings.port,
                     username: settings.username,
-                    password: settings.password
+                    password: settings.password,
+                    family: preference.family
                 )
                 try setLocalSocks(store: store, port: localPort)
                 return Result(

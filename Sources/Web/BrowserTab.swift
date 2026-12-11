@@ -18,6 +18,16 @@ final class BrowserTab: ObservableObject, Identifiable {
         self.webView = webView
     }
 
+    /// 暂停该标签里的音视频（标签被切走或页面关闭时调用）
+    func pauseMedia() {
+        if #available(iOS 15.0, *) {
+            webView.pauseAllMediaPlayback { }
+        }
+        webView.evaluateJavaScript(
+            "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})"
+        ) { _, _ in }
+    }
+
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }

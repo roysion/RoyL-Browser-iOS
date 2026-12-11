@@ -215,7 +215,7 @@ struct ProfileEditView: View {
         } header: {
             Text("代理")
         } footer: {
-            Text("每个环境独立的 WKWebsiteDataStore，代理按环境隔离。IP 协议强制：直连时走 App 内置本地代理并自行解析 DNS；上游代理则只影响连接代理服务器；SSH 由服务器侧 sshd 的 AddressFamily 决定。")
+            Text("每个环境独立的 WKWebsiteDataStore，代理按环境隔离。IP 协议强制：直连走 App 内置本地代理；上游代理只影响连接代理服务器这一步；SSH 模式下会改为在手机侧按指定协议族解析域名再交给 sshd（DNS 查询会走手机网络）。")
         }
     }
 

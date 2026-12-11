@@ -31,6 +31,9 @@ final class WebSession {
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        if #available(iOS 15.4, *) {
+            configuration.preferences.isElementFullscreenEnabled = true
+        }
         configuration.suppressesIncrementalRendering = false
 
         let controller = WKUserContentController()

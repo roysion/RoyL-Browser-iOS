@@ -20,7 +20,12 @@ struct BrowserSceneView: View {
                 if engine.preparing {
                     preparingView
                 } else if let tab = engine.activeTab {
-                    TabHost(engine: engine, mode: engine.profile.viewportMode)
+                    TabHost(
+                        engine: engine,
+                        activeID: engine.activeTabID,
+                        tabCount: engine.tabs.count,
+                        mode: engine.profile.viewportMode
+                    )
                         .overlay(alignment: .top) {
                             if tab.isLoading && tab.progress < 1 {
                                 ProgressView(value: max(tab.progress, 0.02))
@@ -49,6 +54,7 @@ struct BrowserSceneView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .task { @MainActor in await engine.prepare() }
+        .onDisappear { engine.shutdownMedia() }
         .onChange(of: engine.activeTabID) { _, _ in
             addressField = engine.addressText
         }

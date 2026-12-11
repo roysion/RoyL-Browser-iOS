@@ -114,10 +114,22 @@ final class BrowserEngine: NSObject, ObservableObject {
         return tab
     }
 
+    /// 退出环境：暂停所有媒体、结束全屏播放、停止加载，避免后台继续出声
+    func shutdownMedia() {
+        for tab in tabs {
+            tab.pauseMedia()
+            if #available(iOS 15.0, *) {
+                tab.webView.closeAllMediaPresentations { }
+            }
+            tab.webView.stopLoading()
+        }
+    }
+
     func closeTab(_ tab: BrowserTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         observations[tab.id]?.forEach { $0.invalidate() }
         observations.removeValue(forKey: tab.id)
+        tab.pauseMedia()
         tab.webView.stopLoading()
         tab.webView.navigationDelegate = nil
         tab.webView.uiDelegate = nil

@@ -1,8 +1,16 @@
+import AVFAudio
 import SwiftUI
 
 @main
 struct RoyLApp: App {
     @StateObject private var store = AppStore()
+
+    init() {
+        // WKWebView 内联播放需要 App 侧的音频会话处于播放类别
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        try? session.setActive(true)
+    }
 
     var body: some Scene {
         WindowGroup {
