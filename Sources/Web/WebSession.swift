@@ -42,7 +42,12 @@ final class WebSession {
 
     /// 应用该环境的代理（SSH 会先建立隧道），必须在创建 WKWebView 之前调用
     func activateProxy() async -> (ok: Bool, message: String) {
-        let result = await ProxyApplier.apply(profile.proxy, to: store, tunnelKey: profile.storageKey)
+        let result = await ProxyApplier.apply(
+            profile.proxy,
+            to: store,
+            tunnelKey: profile.storageKey,
+            preference: profile.ipPreferenceValue
+        )
         proxyMessage = result.message
         proxyOK = result.ok
         return (result.ok, result.message)

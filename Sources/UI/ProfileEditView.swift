@@ -205,10 +205,16 @@ struct ProfileEditView: View {
                     .padding(.vertical, 4)
                 }
             }
+
+            Picker("IP 协议", selection: $draft.ipPreference) {
+                ForEach(IPPreference.allCases) { item in
+                    Text(item.title).tag(item.rawValue)
+                }
+            }
         } header: {
             Text("代理")
         } footer: {
-            Text("每个环境使用独立的 WKWebsiteDataStore，代理按环境隔离。支持 HTTP CONNECT、SOCKS5（含账号密码）与 SSH 动态转发。")
+            Text("每个环境独立的 WKWebsiteDataStore，代理按环境隔离。IP 协议强制：直连时走 App 内置本地代理并自行解析 DNS；上游代理则只影响连接代理服务器；SSH 由服务器侧 sshd 的 AddressFamily 决定。")
         }
     }
 

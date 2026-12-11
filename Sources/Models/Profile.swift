@@ -100,6 +100,12 @@ struct Profile: Identifiable, Codable, Hashable {
     var languages: [String] = ["en-US", "en"]
     var timezone: String = "America/New_York"
 
+    /// 页面排版：adaptive = 跟随屏幕；desktop = 固定 1920x1080 桌面视口（整体缩放显示）
+    var viewportMode: String = "adaptive"
+
+    /// 连接使用的 IP 协议族：auto / ipv4 / ipv6
+    var ipPreference: String = "auto"
+
     // 硬件 / 屏幕
     var screenMode: String = "custom"   // custom / device
     var screenWidth: Int = 1920
@@ -220,7 +226,7 @@ extension Profile {
         case id, name, group, createdAt, storageKey, homepage
         case os, chromeVersion, uaMode, customUA, proxy
         case language, languages, timezone
-        case viewportMode, screenMode, screenWidth, screenHeight, colorDepth, devicePixelRatio, cpuCores, memoryGB
+        case viewportMode, ipPreference, screenMode, screenWidth, screenHeight, colorDepth, devicePixelRatio, cpuCores, memoryGB
         case canvasNoise, webglNoise, webglVendor, webglRenderer, audioNoise, clientRectsNoise
         case webrtcMode, dnt, geoMode, geoLat, geoLon, cookiesJSON, voices
     }
@@ -243,6 +249,7 @@ extension Profile {
         languages = (try? c.decodeIfPresent([String].self, forKey: .languages)) ?? def.languages
         timezone = (try? c.decodeIfPresent(String.self, forKey: .timezone)) ?? def.timezone
         viewportMode = (try? c.decodeIfPresent(String.self, forKey: .viewportMode)) ?? def.viewportMode
+        ipPreference = (try? c.decodeIfPresent(String.self, forKey: .ipPreference)) ?? def.ipPreference
         screenMode = (try? c.decodeIfPresent(String.self, forKey: .screenMode)) ?? def.screenMode
         screenWidth = (try? c.decodeIfPresent(Int.self, forKey: .screenWidth)) ?? def.screenWidth
         screenHeight = (try? c.decodeIfPresent(Int.self, forKey: .screenHeight)) ?? def.screenHeight
@@ -331,6 +338,7 @@ extension Profile {
         try c.encode(languages, forKey: .languages)
         try c.encode(timezone, forKey: .timezone)
         try c.encode(viewportMode, forKey: .viewportMode)
+        try c.encode(ipPreference, forKey: .ipPreference)
         try c.encode(screenMode, forKey: .screenMode)
         try c.encode(screenWidth, forKey: .screenWidth)
         try c.encode(screenHeight, forKey: .screenHeight)

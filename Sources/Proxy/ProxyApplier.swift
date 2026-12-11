@@ -1,8 +1,9 @@
 import Foundation
 import Network
+import NIOCore
 import WebKit
 
-/// 把每个环境的代理配置写入独立的 WKWebsiteDataStore。
+/// 把每个环境的代理 / IP 策略写入独立的 WKWebsiteDataStore。
 /// iOS 17 起 WebKit 提供 `proxyConfigurations`，因此**不需要** Network Extension，
 /// 免费 Apple ID 签名也能用（这是本项目能在 Sideloadly 自签下工作的关键）。
 enum ProxyApplier {
@@ -11,58 +12,80 @@ enum ProxyApplier {
         let message: String
     }
 
-    /// 建立 SSH 隧道并让 WebKit 走本地 SOCKS5；其它协议直接走原生代理
+    /// 统一入口：按代理协议 + IP 协议偏好决定是直连、原生代理，还是走 App 内置本地代理。
     static func apply(
         _ settings: ProxySettings,
         to store: WKWebsiteDataStore,
-        tunnelKey: String
+        tunnelKey: String,
+        preference: IPPreference = .auto
     ) async -> Result {
-        guard settings.isUsable else {
-            store.proxyConfigurations = []
-            return Result(ok: true, message: "直连")
+        // 1) SSH：始终通过内置隧道
+        if settings.proto == .ssh {
+            guard settings.isUsable else {
+                return Result(ok: false, message: "SSH 主机或端口未填写")
+            }
+            do {
+                let localPort = try await SSHTunnelManager.shared.start(
+                    key: tunnelKey,
+                    host: settings.host.trimmingCharacters(in: .whitespacesAndNewlines),
+                    port: settings.port,
+                    username: settings.username,
+                    password: settings.password
+                )
+                try setLocalSocks(store: store, port: localPort)
+                return Result(
+                    ok: true,
+                    message: SSHTunnelManager.shared.status(key: tunnelKey)
+                        ?? "SSH 隧道已建立（127.0.0.1:\(localPort)）"
+                )
+            } catch {
+                return Result(ok: false, message: error.localizedDescription)
+            }
         }
 
-        guard settings.proto == .ssh else {
+        // 2) 不需要强制协议族：保持原生行为
+        guard preference != .auto else {
             return apply(settings, to: store)
         }
 
-        let host = settings.host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !host.isEmpty, (1...65535).contains(settings.port) else {
-            return Result(ok: false, message: "SSH 主机或端口无效")
+        // 3) 直连 + 强制协议族：本地 SOCKS5 自己解析 DNS
+        if !settings.isUsable {
+            do {
+                let localPort = try await LocalProxyManager.shared.startDirect(
+                    key: tunnelKey,
+                    preference: preference
+                )
+                try setLocalSocks(store: store, port: localPort)
+                return Result(
+                    ok: true,
+                    message: LocalProxyManager.shared.status(key: tunnelKey)
+                        ?? "本地代理 127.0.0.1:\(localPort)"
+                )
+            } catch {
+                return Result(ok: false, message: error.localizedDescription)
+            }
         }
 
+        // 4) 上游代理 + 强制协议族：先把代理主机解析成目标协议族的 IP
         do {
-            let localPort = try await SSHTunnelManager.shared.start(
-                key: tunnelKey,
-                host: host,
-                port: settings.port,
-                username: settings.username,
-                password: settings.password
-            )
-            guard let port = NWEndpoint.Port(rawValue: UInt16(localPort)) else {
-                return Result(ok: false, message: "本地 SOCKS5 端口异常")
-            }
-            let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
-            store.proxyConfigurations = [ProxyConfiguration(socksv5Proxy: endpoint)]
-            let status = await SSHTunnelManager.shared.status(key: tunnelKey)
-            return Result(ok: true, message: status ?? "SSH 隧道已建立（127.0.0.1:\(localPort)）")
+            let resolved = try resolveProxyHost(settings, preference: preference)
+            return apply(resolved, to: store)
         } catch {
             return Result(ok: false, message: error.localizedDescription)
         }
     }
 
+    /// 同步路径：HTTP / HTTPS / SOCKS5 原生代理，或直连
     static func apply(_ settings: ProxySettings, to store: WKWebsiteDataStore) -> Result {
         guard settings.isUsable else {
-            // 清空代理 = 直连（该属性在 Swift 里为非可选数组）
             store.proxyConfigurations = []
             return Result(ok: true, message: "直连")
         }
-
         guard settings.proto != .ssh else {
             return Result(ok: false, message: "SSH 代理需要异步建立隧道")
         }
-
-        guard (1...65535).contains(settings.port), let port = NWEndpoint.Port(rawValue: UInt16(settings.port)) else {
+        guard (1...65535).contains(settings.port),
+              let port = NWEndpoint.Port(rawValue: UInt16(settings.port)) else {
             return Result(ok: false, message: "端口无效：\(settings.port)")
         }
 
@@ -78,9 +101,10 @@ enum ProxyApplier {
         case .socks5:
             configuration = ProxyConfiguration(socksv5Proxy: endpoint)
         case .https:
-            // TLS 到代理本身（HTTP CONNECT over TLS）
-            let tlsOptions = NWProtocolTLS.Options()
-            configuration = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: tlsOptions)
+            configuration = ProxyConfiguration(
+                httpCONNECTProxy: endpoint,
+                tlsOptions: NWProtocolTLS.Options()
+            )
         case .http:
             configuration = ProxyConfiguration(httpCONNECTProxy: endpoint)
         case .ssh:
@@ -94,4 +118,43 @@ enum ProxyApplier {
         store.proxyConfigurations = [configuration]
         return Result(ok: true, message: settings.summary)
     }
+
+    // MARK: - 辅助
+
+    private static func setLocalSocks(store: WKWebsiteDataStore, port: Int) throws {
+        guard (1...65535).contains(port), let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
+            throw ProxyApplyError(message: "本地代理端口异常：\(port)")
+        }
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: nwPort)
+        store.proxyConfigurations = [ProxyConfiguration(socksv5Proxy: endpoint)]
+    }
+
+    /// WebKit 自己解析代理域名时无法控制 v4/v6，这里先按偏好解析成 IP 字面量
+    private static func resolveProxyHost(
+        _ settings: ProxySettings,
+        preference: IPPreference
+    ) throws -> ProxySettings {
+        let host = settings.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = settings
+        if (try? SocketAddress(ipAddress: host, port: settings.port)) != nil {
+            return result
+        }
+        let address = try DNSResolver.resolveFirst(
+            host: host,
+            port: settings.port,
+            family: preference.family
+        )
+        guard let ip = address.ipAddress else {
+            throw DNSResolverError.failure(
+                "代理主机 \(host) 无法解析为 \(DNSResolver.familyName(preference.family)) 地址"
+            )
+        }
+        result.host = ip
+        return result
+    }
+}
+
+struct ProxyApplyError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }
