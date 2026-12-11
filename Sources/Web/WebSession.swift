@@ -32,11 +32,15 @@ final class WebSession {
         // 很多站点（含 SPA 菜单）用 window.open 做跳转；默认 false 会被 WebKit 静默丢弃，
         // 表现就是"点击没有任何反应"。
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        #endif
+        #if os(iOS)
         if #available(iOS 15.4, *) {
             configuration.preferences.isElementFullscreenEnabled = true
         }
+        #endif
         configuration.suppressesIncrementalRendering = false
 
         let controller = WKUserContentController()
