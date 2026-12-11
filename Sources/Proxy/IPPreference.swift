@@ -60,7 +60,9 @@ enum DNSResolver {
         #else
         hints.ai_socktype = SOCK_STREAM
         #endif
-        hints.ai_flags = AI_ADDRCONFIG
+        // 不用 AI_ADDRCONFIG：否则在没有全局 IPv6 的网络上，"强制 IPv6" 会直接解析失败；
+        // 强制模式应该真的去尝试 v6，失败时给出明确错误。
+        hints.ai_flags = 0
 
         var result: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(host, String(port), &hints, &result)
