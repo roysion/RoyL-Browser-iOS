@@ -694,6 +694,67 @@
     });
   }, null);
 
+  // ---------------- 网络日志（跨 frame 上报给原生端） ----------------
+
+  safe(function () {
+    if (CFG.netlog === false) return;
+    var log = [];
+    var MAX = 80;
+
+    function post(entry) {
+      try {
+        log.push(entry);
+        if (log.length > MAX) log.shift();
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.royl) {
+          window.webkit.messageHandlers.royl.postMessage('__NETLOG__ ' + JSON.stringify(entry));
+        }
+      } catch (e) {}
+    }
+
+    var origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+      window.fetch = function (input, init) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        return origFetch.apply(this, arguments).then(function (res) {
+          if (!res || !res.ok) post({ m: 'fetch', u: String(url), s: res && res.status });
+          return res;
+        }, function (err) {
+          post({ m: 'fetch', u: String(url), e: String((err && err.message) || err) });
+          throw err;
+        });
+      };
+    }
+
+    var XO = window.XMLHttpRequest && XMLHttpRequest.prototype.open;
+    var XS = window.XMLHttpRequest && XMLHttpRequest.prototype.send;
+    if (typeof XO === 'function' && typeof XS === 'function') {
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__roylUrl = url;
+        return XO.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        var xhr = this;
+        try {
+          xhr.addEventListener('error', function () { post({ m: 'xhr', u: String(xhr.__roylUrl || ''), e: 'network' }); });
+          xhr.addEventListener('timeout', function () { post({ m: 'xhr', u: String(xhr.__roylUrl || ''), e: 'timeout' }); });
+          xhr.addEventListener('loadend', function () {
+            if (xhr.status === 0 || xhr.status >= 400) {
+              post({ m: 'xhr', u: String(xhr.__roylUrl || ''), s: xhr.status });
+            }
+          });
+        } catch (e) {}
+        return XS.apply(this, arguments);
+      };
+    }
+
+    window.addEventListener('error', function (event) {
+      var target = event && event.target;
+      if (target && (target.src || target.href)) {
+        post({ m: 'resource', u: String(target.src || target.href), e: 'load-error' });
+      }
+    }, true);
+  }, null);
+
   // ---------------- 标记 ----------------
 
   safe(function () {

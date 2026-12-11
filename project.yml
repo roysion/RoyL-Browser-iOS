@@ -61,8 +61,8 @@ targets:
       properties:
         CFBundleDisplayName: RoyL浏览器
         CFBundleName: RoyLBrowser
-        CFBundleShortVersionString: "0.5.9"
-        CFBundleVersion: "14"
+        CFBundleShortVersionString: "0.5.10"
+        CFBundleVersion: "15"
         LSRequiresIPhoneOS: true
         UIRequiredDeviceCapabilities:
           - arm64

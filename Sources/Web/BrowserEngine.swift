@@ -46,6 +46,8 @@ final class BrowserEngine: NSObject, ObservableObject {
     @Published var diagnostic: String?
     @Published var showDiagnostic = false
     @Published var slowLoading = false
+    /// 页面（含各 iframe）上报的失败请求
+    @Published private(set) var netLog: [String] = []
     @Published var toast: String?
 
     private var observations: [UUID: [NSKeyValueObservation]] = [:]
@@ -184,6 +186,37 @@ final class BrowserEngine: NSObject, ObservableObject {
         } else {
             lines.append("没有打开任何标签页")
         }
+        // 汇总各 frame 上报的失败请求
+        lines.append("")
+        lines.append("失败请求（最近 \(netLog.count) 条）：")
+        if netLog.isEmpty {
+            lines.append("  （暂无。若页面报错，可先点一次刷新再复现）")
+        } else {
+            for entry in netLog.suffix(20) {
+                lines.append("  " + entry)
+            }
+        }
+
+        if let tab = activeTab {
+            let framesScript = """
+            (function () {
+              try {
+                var frames = Array.prototype.map.call(document.querySelectorAll('iframe'), function (f) {
+                  return (f.src || '(about:blank)') + ' | 尺寸 ' + f.clientWidth + 'x' + f.clientHeight;
+                });
+                return JSON.stringify({ href: location.href, frames: frames, online: navigator.onLine });
+              } catch (e) { return ''; }
+            })()
+            """
+            let frames = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                tab.webView.evaluateJavaScript(framesScript) { result, _ in
+                    continuation.resume(returning: (result as? String) ?? "{}")
+                }
+            }
+            lines.append("")
+            lines.append("页面信息：\(frames)")
+        }
+
         diagnostic = lines.joined(separator: "\n")
         showDiagnostic = true
     }
