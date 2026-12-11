@@ -195,15 +195,25 @@ enum AppMaintenance {
         UserDefaults.standard.set(current, forKey: lastVersionKey)
     }
 
-    /// 清掉 Library/Caches 与 tmp 下的文件
+    /// 只清理 App 自己的缓存与临时文件，**不动** WebKit 的站点数据目录，
+    /// 避免误伤 Cookie / localStorage / IndexedDB（那才是登录态）。
     static func purgeFileCaches() {
         let fileManager = FileManager.default
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
         let tmp = fileManager.temporaryDirectory
-        for root in [caches, tmp].compactMap({ $0 }) {
-            guard let items = try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
+
+        if let caches {
+            let ownSuffixes = ["RoyL", "RoyLBrowser", "com.royl"]
+            guard let items = try? fileManager.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil) else { return }
             for item in items {
-                // 只删除文件与子目录，保留根目录本身
+                let name = item.lastPathComponent
+                guard ownSuffixes.contains(where: { name.localizedCaseInsensitiveContains($0) }) else { continue }
+                try? fileManager.removeItem(at: item)
+            }
+        }
+        if let tmp {
+            guard let items = try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else { return }
+            for item in items {
                 try? fileManager.removeItem(at: item)
             }
         }
@@ -236,4 +246,11 @@ enum AppMaintenance {
     static func purgeWebCaches(profile: Profile) async {
         await purgeWebCaches(profileStorageKeys: [profile.storageKey])
     }
+}
+
+extension Notification.Name {
+    /// 退到后台：隧道/本地代理即将失效，主动释放
+    static let roylProxyShouldStop = Notification.Name("royl.proxy.stop")
+    /// 回到前台：需要重建代理并把页面重新接上
+    static let roylProxyShouldReconnect = Notification.Name("royl.proxy.reconnect")
 }

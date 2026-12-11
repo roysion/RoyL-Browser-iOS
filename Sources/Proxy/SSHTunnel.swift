@@ -295,6 +295,11 @@ final class SSHTunnel {
         onError?(error.localizedDescription)
     }
 
+    /// 后台被挂起后 socket 往往会失效，用错误标记判断是否需要重建
+    var healthy: Bool {
+        isRunning && lastError == nil
+    }
+
     func stop() {
         isRunning = false
         proxy?.stop()
@@ -327,7 +332,7 @@ final class SSHTunnelManager {
     ) async throws -> Int {
         let key = family.map { "\(key)|\($0)" } ?? key
         lock.lock()
-        if let existing = tunnels[key], existing.isRunning, existing.localPort > 0 {
+        if let existing = tunnels[key], existing.healthy, existing.localPort > 0 {
             let port = existing.localPort
             lock.unlock()
             return port

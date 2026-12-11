@@ -49,6 +49,7 @@ final class BrowserEngine: NSObject, ObservableObject {
     @Published var toast: String?
 
     private var observations: [UUID: [NSKeyValueObservation]] = [:]
+    private var lifecycleObservers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
     private var downloadItems: [ObjectIdentifier: UUID] = [:]
     private var downloadProgressObservations: [UUID: NSKeyValueObservation] = [:]
@@ -93,6 +94,33 @@ final class BrowserEngine: NSObject, ObservableObject {
         session.importCookiesIfNeeded()
         _ = openTab(startPage: true)
         preparing = false
+        observeLifecycle()
+    }
+
+    private func observeLifecycle() {
+        guard lifecycleObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        lifecycleObservers.append(
+            center.addObserver(forName: .roylProxyShouldReconnect, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.reconnectAfterBackground() }
+            }
+        )
+    }
+
+    /// 从后台回来：隧道/本地代理已重建，把新的代理配置写回 store 并重载当前页
+    func reconnectAfterBackground() async {
+        guard !tabs.isEmpty else { return }
+        let result = await session.activateProxy()
+        proxyMessage = result.message
+        if result.ok {
+            lastError = nil
+            slowLoading = false
+            if let tab = activeTab, !tab.isStartPage, !tab.urlString.isEmpty {
+                tab.webView.reload()
+            }
+        } else {
+            lastError = result.message
+        }
     }
 
     // MARK: - 标签页

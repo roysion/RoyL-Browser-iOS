@@ -31,7 +31,13 @@ final class ProfileRepository {
         lock.lock()
         defer { lock.unlock() }
         guard let data = try? Data(contentsOf: fileURL) else { return [] }
-        return (try? decoder.decode([Profile].self, from: data)) ?? []
+        let profiles = (try? decoder.decode([Profile].self, from: data)) ?? []
+        // 老版本配置可能缺 storageKey，解码时会生成新的：立刻回写，
+        // 否则每次启动都会指向新的 WebsiteDataStore，表现为"登录态丢失"。
+        if !profiles.isEmpty, let encoded = try? encoder.encode(profiles), encoded != data {
+            try? encoded.write(to: fileURL, options: .atomic)
+        }
+        return profiles
     }
 
     func save(_ profiles: [Profile]) {
