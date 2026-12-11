@@ -87,11 +87,10 @@ struct Harness {
     }
 
     static func fetchThroughSOCKS(port: Int, target: String) throws -> String {
-        let parts = target.split(separator: ":")
-        guard parts.count == 2, let targetPort = UInt16(parts[1]) else {
+        guard let (targetHost, targetPortValue) = splitTarget(target) else {
             throw HarnessError(message: "TARGET 必须是 host:port")
         }
-        let targetHost = String(parts[0])
+        let targetPort = UInt16(targetPortValue)
 
         #if canImport(Glibc)
         let socketType = Int32(SOCK_STREAM.rawValue)
@@ -164,6 +163,19 @@ struct Harness {
             }
         }
         return output
+    }
+
+    static func splitTarget(_ text: String) -> (String, Int)? {
+        if text.hasPrefix("["), let close = text.firstIndex(of: "]") {
+            let host = String(text[text.index(after: text.startIndex)..<close])
+            let rest = String(text[text.index(after: close)...])
+            let portText = rest.hasPrefix(":") ? String(rest.dropFirst()) : rest
+            guard let port = Int(portText) else { return nil }
+            return (host, port)
+        }
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let port = Int(parts[1]) else { return nil }
+        return (String(parts[0]), port)
     }
 
     static func parseIPv4(_ text: String) -> [UInt8]? {

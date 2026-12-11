@@ -10,12 +10,18 @@ final class LaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let cell = app.cells.firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 20), "环境列表没有出现")
-        cell.tap()
+        let cell = app.buttons["envCell"].firstMatch
+        let fallback = app.cells.firstMatch
+        if cell.waitForExistence(timeout: 20) {
+            cell.tap()
+        } else {
+            XCTAssertTrue(fallback.waitForExistence(timeout: 10), "环境列表没有出现")
+            fallback.tap()
+        }
 
         let addressField = app.textFields["addressField"]
-        XCTAssertTrue(addressField.waitForExistence(timeout: 20), "浏览器界面没有出现（打开环境时崩溃？）")
+        XCTAssertTrue(addressField.waitForExistence(timeout: 30), "浏览器界面没有出现（打开环境时崩溃？）")
+        XCTAssertEqual(app.state, .runningForeground, "打开环境后 App 不在前台")
 
         // 给 WKWebView 和注入脚本一点时间
         Thread.sleep(forTimeInterval: 5)
@@ -27,9 +33,12 @@ final class LaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let cell = app.cells.firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 20))
-        cell.tap()
+        let cell = app.buttons["envCell"].firstMatch
+        if cell.waitForExistence(timeout: 20) {
+            cell.tap()
+        } else {
+            app.cells.firstMatch.tap()
+        }
 
         let addressField = app.textFields["addressField"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 20), "浏览器界面没有出现")

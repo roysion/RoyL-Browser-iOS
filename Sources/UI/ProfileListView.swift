@@ -82,6 +82,7 @@ struct ProfileListView: View {
                             ProfileRow(profile: profile)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("envCell")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 store.delete(profile)
