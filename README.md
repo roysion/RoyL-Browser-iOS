@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.6.3](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.3)**（iPhone / iOS 17.0+，远端模式支持 TLS 加密 `https`/`wss`，并修正远端指纹 `navigator.platform` 与 UA 不一致的问题）
+**最新版本：[v0.6.4](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.4)**（iPhone / iOS 17.0+，修复远端模式「连接并打开」报 Socket is not connected，远端支持 TLS 加密 `https`/`wss`）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
