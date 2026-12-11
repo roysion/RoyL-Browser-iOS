@@ -220,7 +220,7 @@ extension Profile {
         case id, name, group, createdAt, storageKey, homepage
         case os, chromeVersion, uaMode, customUA, proxy
         case language, languages, timezone
-        case screenMode, screenWidth, screenHeight, colorDepth, devicePixelRatio, cpuCores, memoryGB
+        case viewportMode, screenMode, screenWidth, screenHeight, colorDepth, devicePixelRatio, cpuCores, memoryGB
         case canvasNoise, webglNoise, webglVendor, webglRenderer, audioNoise, clientRectsNoise
         case webrtcMode, dnt, geoMode, geoLat, geoLon, cookiesJSON, voices
     }
@@ -242,6 +242,7 @@ extension Profile {
         language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? def.language
         languages = (try? c.decodeIfPresent([String].self, forKey: .languages)) ?? def.languages
         timezone = (try? c.decodeIfPresent(String.self, forKey: .timezone)) ?? def.timezone
+        viewportMode = (try? c.decodeIfPresent(String.self, forKey: .viewportMode)) ?? def.viewportMode
         screenMode = (try? c.decodeIfPresent(String.self, forKey: .screenMode)) ?? def.screenMode
         screenWidth = (try? c.decodeIfPresent(Int.self, forKey: .screenWidth)) ?? def.screenWidth
         screenHeight = (try? c.decodeIfPresent(Int.self, forKey: .screenHeight)) ?? def.screenHeight
@@ -329,6 +330,7 @@ extension Profile {
         try c.encode(language, forKey: .language)
         try c.encode(languages, forKey: .languages)
         try c.encode(timezone, forKey: .timezone)
+        try c.encode(viewportMode, forKey: .viewportMode)
         try c.encode(screenMode, forKey: .screenMode)
         try c.encode(screenWidth, forKey: .screenWidth)
         try c.encode(screenHeight, forKey: .screenHeight)

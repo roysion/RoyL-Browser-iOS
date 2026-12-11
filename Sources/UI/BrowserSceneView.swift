@@ -1,17 +1,6 @@
 import SwiftUI
 import WebKit
 
-struct WebContainer: UIViewRepresentable {
-    let webView: WKWebView
-
-    func makeUIView(context: Context) -> WKWebView {
-        webView.allowsBackForwardNavigationGestures = true
-        return webView
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
 /// 打开环境后的浏览器：多标签 + 书签 + 历史 + 下载
 struct BrowserSceneView: View {
     @Environment(\.dismiss) private var dismiss
@@ -31,13 +20,23 @@ struct BrowserSceneView: View {
                 if engine.preparing {
                     preparingView
                 } else if let tab = engine.activeTab {
-                    WebContainer(webView: tab.webView)
+                    TabHost(engine: engine, mode: engine.profile.viewportMode)
                         .overlay(alignment: .top) {
                             if tab.isLoading && tab.progress < 1 {
                                 ProgressView(value: max(tab.progress, 0.02))
                                     .progressViewStyle(.linear)
                                     .tint(.orange)
                                     .frame(height: 2)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if engine.profile.viewportMode == "desktop" {
+                                Text("PC 1920×1080 · 双指缩放")
+                                    .font(.system(size: 9))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .padding(8)
                             }
                         }
                 } else {

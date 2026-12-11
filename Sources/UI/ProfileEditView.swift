@@ -241,6 +241,18 @@ struct ProfileEditView: View {
 
     private var screenSection: some View {
         Section {
+            Picker("页面排版", selection: $draft.viewportMode) {
+                Text("自适应屏幕").tag("adaptive")
+                Text("PC 1920×1080").tag("desktop")
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("排版")
+        } footer: {
+            Text("很多网站在手机宽度下会切成移动端排版。选「PC 1920×1080」会把页面按 1920 宽的桌面视口渲染，再整体缩放到屏幕，双指可放大阅读。修改后需重新打开环境。")
+        }
+
+        Section {
             Picker("屏幕", selection: $draft.screenMode) {
                 Text("跟随设备").tag("device")
                 Text("自定义").tag("custom")
