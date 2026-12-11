@@ -135,6 +135,14 @@ cd agent && npm install && npm start
 它把一台电脑上的 Chromium（或上游 `VirtualBrowser.exe`）按环境启动，用 CDP 把画面串流给手机、
 把触摸/键盘转发回浏览器，指纹与代理完全由那个 Chromium 负责。协议与字段见 [agent/README.md](agent/README.md)。
 
+**Debian / Ubuntu 一键部署**（服务器常开，手机远程用真 Chromium）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/roysion/RoyL-Browser-iOS/main/scripts/install-agent-debian.sh | sudo bash
+```
+
+详见 [docs/REMOTE-DEPLOY.md](docs/REMOTE-DEPLOY.md)。
+
 ## 项目结构
 
 ```

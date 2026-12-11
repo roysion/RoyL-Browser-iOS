@@ -105,6 +105,11 @@ export class ChromiumDriver extends EventEmitter {
     if (profile.extraArgs && Array.isArray(profile.extraArgs)) {
       args.push(...profile.extraArgs.map(String));
     }
+    // 服务器部署（无头 / 容器）通过环境变量追加参数，例如
+    // ROYL_EXTRA_ARGS="--headless=new --no-sandbox --disable-dev-shm-usage"
+    if (process.env.ROYL_EXTRA_ARGS) {
+      args.push(...process.env.ROYL_EXTRA_ARGS.split(/\s+/).filter(Boolean));
+    }
     if (process.platform === 'linux' && process.getuid && process.getuid() === 0) {
       args.push('--no-sandbox');
     }
