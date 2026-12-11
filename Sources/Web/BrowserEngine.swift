@@ -258,6 +258,28 @@ final class BrowserEngine: NSObject, ObservableObject {
     func reload() { activeTab?.webView.reload() }
     func stop() { activeTab?.webView.stopLoading() }
 
+    /// 在地址栏输入 `javascript:...` 时执行（结果用底部提示回显）
+    func runJavaScript(_ code: String) {
+        let script = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !script.isEmpty, let tab = activeTab else {
+            showToast("没有可执行的脚本")
+            return
+        }
+        tab.webView.evaluateJavaScript(script) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let error {
+                    self.showToast("JS 错误：\(error.localizedDescription)")
+                } else if let result, !(result is NSNull) {
+                    let text = String(describing: result)
+                    self.showToast("JS → " + (text.count > 120 ? String(text.prefix(120)) + "…" : text))
+                } else {
+                    self.showToast("JS 已执行")
+                }
+            }
+        }
+    }
+
     func openStartPage() {
         guard let tab = activeTab else { return }
         tab.isStartPage = true
@@ -279,6 +301,15 @@ final class BrowserEngine: NSObject, ObservableObject {
     func submit(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+
+        // javascript: 伪协议：WKWebView 不支持用 load(URLRequest) 执行，必须走 evaluateJavaScript
+        let lowered = text.lowercased()
+        if lowered.hasPrefix("javascript:") {
+            let code = String(text.dropFirst("javascript:".count))
+            runJavaScript(code)
+            return
+        }
+
         if let url = URL(string: text), let scheme = url.scheme, scheme.hasPrefix("http") {
             load(url: url)
             return
