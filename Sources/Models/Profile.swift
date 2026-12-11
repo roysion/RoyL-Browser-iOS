@@ -147,13 +147,16 @@ struct Profile: Identifiable, Codable, Hashable {
         switch os {
         case "macOS": return "MacIntel"
         case "Linux": return "Linux x86_64"
+        case "iOS": return "iPhone"
         default: return "Win32"
         }
     }
 
     var vendor: String { os == "Windows" ? "Google Inc." : "Apple Computer, Inc." }
 
-    var isMobile: Bool { false }
+    var isIOSNative: Bool { os == "iOS" }
+
+    var isMobile: Bool { os == "iOS" }
 
     static func userAgent(os: String, chromeVersion: String) -> String {
         let v = chromeVersion.trimmingCharacters(in: .whitespaces)
@@ -280,7 +283,11 @@ extension Profile {
 // MARK: - 常用取值
 
 enum FingerprintCatalog {
-    static let osList = ["Windows", "macOS", "Linux"]
+    static let osList = ["Windows", "macOS", "Linux", "iOS"]
+
+    /// 真实 iOS Safari UA：底层是 WebKit，用它时 UA 与实际引擎一致，
+    /// 依赖 UA/引擎一致性的网关（WAF 签名校验）更容易通过。
+    static let iOSSafariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 
     static let chromeVersions: [String] = (128...148).map(String.init)
 

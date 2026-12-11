@@ -102,6 +102,16 @@ struct ProfileEditView: View {
             }
             .pickerStyle(.segmented)
 
+            Button {
+                draft.uaMode = "custom"
+                draft.customUA = FingerprintCatalog.iOSSafariUA
+                draft.os = "iOS"
+                draft.viewportMode = "adaptive"
+            } label: {
+                Label("改用真实 iPhone Safari 身份（兼容性最好）", systemImage: "safari")
+                    .font(.footnote)
+            }
+
             if draft.uaMode == "custom" {
                 TextEditor(text: $draft.customUA)
                     .font(.system(size: 11, design: .monospaced))
