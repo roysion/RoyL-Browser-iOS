@@ -47,12 +47,14 @@ enum RemoteError: LocalizedError {
     case invalidHost
     case badStatus(Int, String)
     case badPayload
+    case timeout(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidHost: return "请先填写 agent 地址"
         case let .badStatus(code, body): return "agent 返回 \(code)：\(body.prefix(160))"
         case .badPayload: return "agent 返回的数据无法解析"
+        case let .timeout(what): return "连接超时：\(what)"
         }
     }
 }
@@ -72,11 +74,15 @@ final class RemoteAgentClient: ObservableObject {
     private let urlSession = URLSession(configuration: .default)
     private var pingTimer: Timer?
     private var config = RemoteAgentConfig()
+    /// 等待画面通道 ready 的挂起点
+    private var readyWaiter: CheckedContinuation<Void, Error>?
+    private var readyTimeoutTask: Task<Void, Never>?
 
     func connect(config: RemoteAgentConfig, profile: Profile) async {
         await disconnect()
         goOffline()
         self.config = config
+        errorText = nil
         status = "正在创建环境…"
 
         do {
@@ -84,10 +90,51 @@ final class RemoteAgentClient: ObservableObject {
             sessionId = created.id
             status = "正在建立画面通道…"
             try openSocket(config: config, path: created.wsPath)
+            // openSocket 只是 resume 任务，真正连通要等服务器的 ready 帧。
+            // 这里必须等到 ready 再返回，否则调用方立刻读 connected 一定是 false。
+            try await waitForReady()
         } catch {
-            errorText = error.localizedDescription
-            status = "连接失败"
+            goOffline()
+            await disconnect()
+            if error is CancellationError {
+                status = "已取消"
+            } else {
+                errorText = error.localizedDescription
+                status = "连接失败"
+            }
         }
+    }
+
+    /// 等第一帧 ready；超时或失败就抛错，让调用方拿到可读的原因
+    private func waitForReady(timeout: TimeInterval = 30) async throws {
+        if connected { return }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            readyWaiter = continuation
+            readyTimeoutTask?.cancel()
+            readyTimeoutTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.failReady(RemoteError.timeout("\(Int(timeout)) 秒内没有收到画面通道的 ready 消息"))
+                }
+            }
+        }
+    }
+
+    private func resolveReady() {
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
+        guard let waiter = readyWaiter else { return }
+        readyWaiter = nil
+        waiter.resume()
+    }
+
+    private func failReady(_ error: Error) {
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
+        guard let waiter = readyWaiter else { return }
+        readyWaiter = nil
+        waiter.resume(throwing: error)
     }
 
     private struct CreatedSession {
@@ -189,6 +236,7 @@ final class RemoteAgentClient: ObservableObject {
                     }
                     self.receiveLoop()
                 case let .failure(error):
+                    self.failReady(error)
                     self.goOffline()
                     self.status = "连接已断开"
                     self.errorText = error.localizedDescription
@@ -205,7 +253,9 @@ final class RemoteAgentClient: ObservableObject {
         switch type {
         case "ready":
             connected = true
+            errorText = nil
             status = "已连接"
+            resolveReady()
             if let session = object["session"] as? [String: Any] {
                 if let id = session["id"] as? String { sessionId = id }
                 if let viewportObject = session["viewport"] as? [String: Any],
@@ -306,6 +356,7 @@ final class RemoteAgentClient: ObservableObject {
         pingTimer = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        failReady(CancellationError())
         connected = false
         frame = nil
     }

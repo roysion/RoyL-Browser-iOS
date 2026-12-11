@@ -182,6 +182,7 @@ export function createAgent(options = {}) {
       };
 
       session.attach(client);
+      log('ws-open', { id: session.id, clientIp: req.socket.remoteAddress });
 
       ws.on('message', (raw) => {
         let message;
@@ -194,8 +195,14 @@ export function createAgent(options = {}) {
         session.handle(message);
       });
 
-      ws.on('close', () => session.detach(client));
-      ws.on('error', () => session.detach(client));
+      ws.on('close', (code, reason) => {
+        log('ws-close', { id: session.id, code, reason: reason?.toString() || '' });
+        session.detach(client);
+      });
+      ws.on('error', (err) => {
+        log('ws-error', { id: session.id, message: err.message });
+        session.detach(client);
+      });
     });
   });
 
