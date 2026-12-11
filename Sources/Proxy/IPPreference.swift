@@ -137,6 +137,7 @@ protocol SOCKSUpstream: AnyObject {
 /// 直连上游：自己解析 DNS（可强制 IPv4/IPv6），按顺序尝试地址
 final class DirectUpstream: SOCKSUpstream {
     let family: Int32?
+    private var fallbackTried = false
 
     init(family: Int32?) {
         self.family = family
@@ -149,12 +150,13 @@ final class DirectUpstream: SOCKSUpstream {
     func open(host: String, port: Int, local: Channel) -> EventLoopFuture<UpstreamHandle> {
         let eventLoop = local.eventLoop
         let promise = eventLoop.makePromise(of: UpstreamHandle.self)
+        fallbackTried = false
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let addresses = try DNSResolver.resolve(host: host, port: port, family: self.family)
                 eventLoop.execute {
-                    self.connect(addresses: addresses, index: 0, local: local, promise: promise, host: host)
+                    self.connect(addresses: addresses, index: 0, port: port, local: local, promise: promise, host: host)
                 }
             } catch {
                 eventLoop.execute { promise.fail(error) }
@@ -166,12 +168,30 @@ final class DirectUpstream: SOCKSUpstream {
     private func connect(
         addresses: [SocketAddress],
         index: Int,
+        port: Int,
         local: Channel,
         promise: EventLoopPromise<UpstreamHandle>,
         host: String
     ) {
         guard index < addresses.count else {
-            promise.fail(DNSResolverError.noAddress(host, 0, DNSResolver.familyName(family)))
+            // 指定协议族的地址全部连不上：回退到任意协议族，避免整站 -1004
+            if family != nil, !fallbackTried {
+                fallbackTried = true
+                let eventLoop = local.eventLoop
+                DispatchQueue.global(qos: .userInitiated).async {
+                    if let list = try? DNSResolver.resolve(host: host, port: port, family: nil) {
+                        eventLoop.execute {
+                            self.connect(addresses: list, index: 0, port: port, local: local, promise: promise, host: host)
+                        }
+                    } else {
+                        eventLoop.execute {
+                            promise.fail(DNSResolverError.noAddress(host, port, DNSResolver.familyName(self.family)))
+                        }
+                    }
+                }
+                return
+            }
+            promise.fail(DNSResolverError.noAddress(host, port, DNSResolver.familyName(family)))
             return
         }
         let eventLoop = local.eventLoop

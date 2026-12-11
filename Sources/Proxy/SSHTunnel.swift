@@ -155,7 +155,10 @@ final class SSHUpstream: SOCKSUpstream {
                     self.openResolved(host: target, port: port, local: local, promise: promise)
                 }
             } catch {
-                eventLoop.execute { promise.fail(error) }
+                // 强制协议族解析失败时回退成域名交给 sshd，避免整站打不开
+                eventLoop.execute {
+                    self.openResolved(host: host, port: port, local: local, promise: promise)
+                }
             }
         }
         return promise.futureResult

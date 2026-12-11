@@ -48,6 +48,10 @@ final class BrowserEngine: NSObject, ObservableObject {
     @Published var slowLoading = false
     /// 页面（含各 iframe）上报的失败请求
     @Published private(set) var netLog: [String] = []
+    @Published var showFindBar = false
+    @Published var findText = ""
+    @Published var findStatus: String?
+    @Published var showShareSheet = false
     @Published var toast: String?
 
     private var observations: [UUID: [NSKeyValueObservation]] = [:]
@@ -318,6 +322,39 @@ final class BrowserEngine: NSObject, ObservableObject {
     func goForward() { activeTab?.webView.goForward() }
     func reload() { activeTab?.webView.reload() }
     func stop() { activeTab?.webView.stopLoading() }
+
+    // MARK: - 页面内查找 / 分享
+
+    func find(_ text: String, forward: Bool = true) {
+        guard let webView = activeTab?.webView else { return }
+        let keyword = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else {
+            findStatus = nil
+            return
+        }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = !forward
+        configuration.wraps = true
+        webView.find(keyword, configuration: configuration) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if result.matchFound {
+                    self.findStatus = "第 \(result.matchIndex + 1) 个匹配"
+                } else {
+                    self.findStatus = "未找到"
+                }
+            }
+        }
+    }
+
+    func copyCurrentLink() {
+        guard let url = activeTab?.urlString, !url.isEmpty, !(activeTab?.isStartPage ?? true) else {
+            showToast("当前页面没有可复制的链接")
+            return
+        }
+        UIPasteboard.general.string = url
+        showToast("链接已复制")
+    }
 
     /// 在地址栏输入 `javascript:...` 时执行（结果用底部提示回显）
     func runJavaScript(_ code: String) {

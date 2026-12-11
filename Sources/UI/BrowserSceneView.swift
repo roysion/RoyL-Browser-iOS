@@ -16,6 +16,7 @@ struct BrowserSceneView: View {
         VStack(spacing: 0) {
             tabStrip
             addressBar
+            if engine.showFindBar { findBar }
             statusBar
             Group {
                 if engine.preparing {
@@ -94,6 +95,15 @@ struct BrowserSceneView: View {
         }
         .sheet(isPresented: $engine.showDownloads) {
             DownloadsView()
+        }
+        .sheet(isPresented: $engine.showShareSheet) {
+            if let url = URL(string: engine.activeTab?.urlString ?? ""), !(engine.activeTab?.urlString ?? "").isEmpty {
+                ActivityView(items: [url]).ignoresSafeArea()
+            } else {
+                Text("当前页面没有可分享的链接")
+                    .font(.footnote)
+                    .padding()
+            }
         }
         .sheet(isPresented: $engine.showDiagnostic) {
             DiagnosticView(text: engine.diagnostic ?? "无数据") {
@@ -250,6 +260,45 @@ struct BrowserSceneView: View {
         }
     }
 
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            TextField("页面内查找", text: Binding(
+                get: { engine.findText },
+                set: { engine.findText = $0 }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12))
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .onSubmit { engine.find(engine.findText, forward: true) }
+
+            if let status = engine.findStatus {
+                Text(status)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+
+            Button("上一个") { engine.find(engine.findText, forward: false) }
+                .font(.system(size: 11))
+            Button("下一个") { engine.find(engine.findText, forward: true) }
+                .font(.system(size: 11))
+            Button {
+                engine.showFindBar = false
+                engine.findStatus = nil
+                engine.findText = ""
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.06))
+    }
+
     // MARK: - 底栏
 
     private var toolbar: some View {
@@ -262,6 +311,14 @@ struct BrowserSceneView: View {
             barButton("book", enabled: true) { engine.showBookmarks = true }
             barButton("clock.arrow.circlepath", enabled: true) { engine.showHistory = true }
             barButton("arrow.down.circle", enabled: true) { engine.showDownloads = true }
+            barButton("magnifyingglass", enabled: true) {
+                engine.showFindBar.toggle()
+                if engine.showFindBar, !engine.findText.isEmpty {
+                    engine.find(engine.findText)
+                }
+            }
+            barButton("doc.on.doc", enabled: true) { engine.copyCurrentLink() }
+            barButton("square.and.arrow.up", enabled: true) { engine.showShareSheet = true }
             barButton("waveform.path.ecg", enabled: true) {
                 Task { await engine.diagnose() }
             }
