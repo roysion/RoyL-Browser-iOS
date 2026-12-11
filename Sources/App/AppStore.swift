@@ -42,6 +42,25 @@ final class AppStore: ObservableObject {
         return profile
     }
 
+    /// 新增或更新（编辑页保存时统一走这里）
+    func upsert(_ profile: Profile) {
+        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
+            profiles[index] = profile
+        } else {
+            profiles.append(profile)
+        }
+        save()
+    }
+
+    /// 生成一个尚未入库的环境草稿（取消编辑不会留下空环境）
+    func makeDraft() -> Profile {
+        var draft = Profile()
+        draft.name = "环境 \(profiles.count + 1)"
+        draft.group = groups.first ?? "默认分组"
+        draft.storageKey = UUID().uuidString
+        return draft
+    }
+
     func update(_ profile: Profile) {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         profiles[index] = profile

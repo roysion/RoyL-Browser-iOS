@@ -172,6 +172,19 @@ struct BrowserSceneView: View {
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Button {
+                let text = addressField
+                addressField = text
+                engine.submit(text)
+            } label: {
+                Image(systemName: "arrow.right.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.orange)
+                    .frame(width: 30, height: 30)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("goButton")
+
+            Button {
                 engine.toggleBookmark()
             } label: {
                 Image(systemName: engine.isCurrentBookmarked ? "star.fill" : "star")

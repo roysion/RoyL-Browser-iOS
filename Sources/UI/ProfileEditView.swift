@@ -35,7 +35,7 @@ struct ProfileEditView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        store.update(draft)
+                        store.upsert(draft)
                         dismiss()
                     }
                     .fontWeight(.semibold)

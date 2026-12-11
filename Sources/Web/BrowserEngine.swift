@@ -60,7 +60,10 @@ final class BrowserEngine: NSObject, ObservableObject {
     var canGoForward: Bool { activeTab?.canGoForward ?? false }
     var isLoading: Bool { activeTab?.isLoading ?? false }
     var progress: Double { activeTab?.progress ?? 0 }
-    var addressText: String { activeTab?.urlString ?? "" }
+    var addressText: String {
+        guard let tab = activeTab else { return "" }
+        return tab.isStartPage ? "" : tab.urlString
+    }
 
     init(profile: Profile) {
         self.profile = profile
@@ -109,6 +112,8 @@ final class BrowserEngine: NSObject, ObservableObject {
         if let url {
             webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
         } else if startPage {
+            tab.isStartPage = true
+            tab.urlString = ""
             webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
         }
         return tab
@@ -172,8 +177,13 @@ final class BrowserEngine: NSObject, ObservableObject {
         list.append(webView.observe(\.url, options: [.new]) { [weak tab] _, change in
             let value: URL? = change.newValue ?? nil
             DispatchQueue.main.async {
-                if let url = value, url.absoluteString != "about:blank" {
-                    tab?.urlString = url.absoluteString
+                guard let tab, let url = value, url.absoluteString != "about:blank" else { return }
+                if url.absoluteString.hasPrefix("https://start.royl.local") {
+                    tab.isStartPage = true
+                    tab.urlString = ""
+                } else {
+                    tab.isStartPage = false
+                    tab.urlString = url.absoluteString
                 }
             }
         })
@@ -201,6 +211,8 @@ final class BrowserEngine: NSObject, ObservableObject {
 
     func openStartPage() {
         guard let tab = activeTab else { return }
+        tab.isStartPage = true
+        tab.urlString = ""
         tab.webView.loadHTMLString(StartPage.html(profile: profile), baseURL: URL(string: "https://start.royl.local/"))
     }
 
@@ -209,7 +221,10 @@ final class BrowserEngine: NSObject, ObservableObject {
             _ = openTab(startPage: false, url: url)
             return
         }
+        tab.isStartPage = false
+        tab.urlString = url.absoluteString
         tab.webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45))
+        objectWillChange.send()
     }
 
     func submit(_ input: String) {
@@ -321,10 +336,16 @@ extension BrowserEngine: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let tab = tabs.first(where: { $0.webView === webView }) else { return }
-        if let url = webView.url, url.absoluteString != "about:blank",
-           !url.absoluteString.hasPrefix("https://start.royl.local") {
-            tab.urlString = url.absoluteString
+        if let url = webView.url, url.absoluteString != "about:blank" {
+            if url.absoluteString.hasPrefix("https://start.royl.local") {
+                tab.isStartPage = true
+                tab.urlString = ""
+            } else {
+                tab.isStartPage = false
+                tab.urlString = url.absoluteString
+            }
         }
+        guard !tab.isStartPage else { return }
         HistoryStore.shared.record(
             profileID: profile.storageKey,
             url: tab.urlString,

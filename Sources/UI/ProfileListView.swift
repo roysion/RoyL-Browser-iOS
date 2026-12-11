@@ -136,8 +136,7 @@ struct ProfileListView: View {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                 }
                 Button {
-                    let profile = store.add()
-                    editing = profile
+                    editing = store.makeDraft()
                 } label: {
                     Image(systemName: "plus.circle.fill")
                 }
@@ -271,8 +270,15 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 4)
                     }
-                    if let error = updates.error {
-                        Text(error).font(.caption2).foregroundStyle(.red)
+                    if let message = updates.checkMessage {
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(message.hasPrefix("发现") ? Color.orange : Color.secondary)
+                    }
+                    if let checked = updates.lastChecked {
+                        Text("上次检查：\(checked.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
                 }
 

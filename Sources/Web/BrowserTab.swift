@@ -13,6 +13,8 @@ final class BrowserTab: ObservableObject, Identifiable {
     @Published var progress: Double = 0
     @Published var canGoBack: Bool = false
     @Published var canGoForward: Bool = false
+    /// 当前展示的是内置起始页（此时地址栏应留空，而不是显示假域名）
+    @Published var isStartPage: Bool = false
 
     init(webView: WKWebView) {
         self.webView = webView

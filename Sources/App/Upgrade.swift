@@ -56,6 +56,7 @@ final class UpdateCenter: ObservableObject {
     @Published private(set) var checking = false
     @Published var error: String?
     @Published private(set) var lastChecked: Date?
+    @Published private(set) var checkMessage: String?
     @Published private(set) var downloadState: DownloadState = .idle
 
     var downloadedFile: URL? {
@@ -121,6 +122,7 @@ final class UpdateCenter: ObservableObject {
         guard !checking else { return }
         checking = true
         error = nil
+        checkMessage = nil
         defer { checking = false }
 
         guard let url = URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest") else { return }
@@ -164,8 +166,14 @@ final class UpdateCenter: ObservableObject {
                 downloadURL: download
             )
             lastChecked = Date()
+            if let latest, AppVersion.isNewer(latest.version, than: AppVersion.currentShort) {
+                checkMessage = "发现新版本 v\(latest.version)"
+            } else {
+                checkMessage = "已是最新版本（v\(AppVersion.currentShort)）"
+            }
         } catch {
             self.error = error.localizedDescription
+            checkMessage = "检查失败：\(error.localizedDescription)"
         }
     }
 }
