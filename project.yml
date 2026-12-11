@@ -61,8 +61,8 @@ targets:
       properties:
         CFBundleDisplayName: RoyL浏览器
         CFBundleName: RoyLBrowser
-        CFBundleShortVersionString: "0.5.1"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "0.5.2"
+        CFBundleVersion: "7"
         LSRequiresIPhoneOS: true
         UIRequiredDeviceCapabilities:
           - arm64
@@ -73,6 +73,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         LSApplicationCategoryType: public.app-category.utilities
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

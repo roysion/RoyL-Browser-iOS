@@ -165,6 +165,7 @@ struct SettingsView: View {
     @State private var showingRemote = false
     @State private var showingClearConfirm = false
     @ObservedObject private var updates = UpdateCenter.shared
+    @State private var showingShare = false
     @State private var purging = false
     @State private var cacheMessage: String?
 
@@ -216,7 +217,7 @@ struct SettingsView: View {
                     .disabled(updates.checking)
 
                     if updates.hasUpdate, let latest = updates.latest {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("发现新版本 \(latest.version)")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.orange)
@@ -226,11 +227,45 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(6)
                             }
-                            if let page = latest.pageURL {
-                                Link("打开发布页下载", destination: page)
-                                    .font(.footnote)
+
+                            switch updates.downloadState {
+                            case let .downloading(progress):
+                                HStack(spacing: 8) {
+                                    ProgressView(value: max(0.02, progress))
+                                        .progressViewStyle(.linear)
+                                        .tint(.orange)
+                                    Text("\(Int(progress * 100))%")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 40, alignment: .trailing)
+                                }
+                            case let .ready(url):
+                                Button {
+                                    showingShare = true
+                                } label: {
+                                    Label("打开安装菜单（用其他 App 打开 IPA）", systemImage: "square.and.arrow.up")
+                                        .font(.footnote.weight(.semibold))
+                                }
+                                Text(url.lastPathComponent)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            case let .failed(message):
+                                Text(message).font(.caption2).foregroundStyle(.red)
+                                Button("重新下载") {
+                                    updates.resetDownload()
+                                    Task { await updates.downloadUpdate(latest) }
+                                }
+                                .font(.footnote)
+                            case .idle:
+                                Button {
+                                    Task { await updates.downloadUpdate(latest) }
+                                } label: {
+                                    Label("在当前 App 内下载更新包", systemImage: "arrow.down.circle")
+                                        .font(.footnote.weight(.semibold))
+                                }
                             }
-                            Text("下载后用 Sideloadly / 证书重新签名覆盖安装；环境配置、书签、历史都会保留，升级时自动清理 Web 缓存。")
+
+                            Text("下载完成后会弹出系统菜单，可直接用爱思助手 / 文件 / 证书签名工具打开这个 IPA 覆盖安装。环境配置、书签、历史都会保留，升级时自动清理 Web 缓存。")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
@@ -309,6 +344,12 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingRemote) {
                 RemoteConnectView().environmentObject(store)
+            }
+            .sheet(isPresented: $showingShare) {
+                if let file = updates.downloadedFile {
+                    ActivityView(items: [file])
+                        .ignoresSafeArea()
+                }
             }
             .sheet(isPresented: $showingImport) {
                 ImportView { text, replace in

@@ -45,14 +45,76 @@ final class UpdateCenter: ObservableObject {
 
     private static let repo = "roysion/RoyL-Browser-iOS"
 
+    enum DownloadState: Equatable {
+        case idle
+        case downloading(Double)
+        case ready(URL)
+        case failed(String)
+    }
+
     @Published private(set) var latest: AppRelease?
     @Published private(set) var checking = false
     @Published var error: String?
     @Published private(set) var lastChecked: Date?
+    @Published private(set) var downloadState: DownloadState = .idle
+
+    var downloadedFile: URL? {
+        if case let .ready(url) = downloadState { return url }
+        return nil
+    }
+
+    var isDownloading: Bool {
+        if case .downloading = downloadState { return true }
+        return false
+    }
 
     var hasUpdate: Bool {
         guard let latest else { return false }
         return AppVersion.isNewer(latest.version, than: AppVersion.currentShort)
+    }
+
+    /// 下载更新包到本地 Downloads，之后用系统分享/打开菜单交给其它 App 安装
+    func downloadUpdate(_ release: AppRelease) async {
+        guard let url = release.downloadURL else {
+            downloadState = .failed("该版本没有 IPA 资源")
+            return
+        }
+        if case let .downloading(current) = downloadState, current > 0 { return }
+
+        downloadState = .downloading(0)
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(from: url)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                downloadState = .failed("下载失败：HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
+                return
+            }
+            let total = max(http.expectedContentLength, 0)
+            var data = Data()
+            data.reserveCapacity(total > 0 ? Int(total) : 4 * 1024 * 1024)
+            var lastReport = 0.0
+            for try await byte in bytes {
+                data.append(byte)
+                if total > 0 {
+                    let ratio = Double(data.count) / Double(total)
+                    if ratio - lastReport > 0.02 {
+                        lastReport = ratio
+                        let snapshot = min(0.99, ratio)
+                        await MainActor.run { self.downloadState = .downloading(snapshot) }
+                    }
+                }
+            }
+            let directory = DownloadStore.downloadsDirectory()
+            let file = directory.appendingPathComponent("RoyLBrowser-\(release.version).ipa")
+            try? FileManager.default.removeItem(at: file)
+            try data.write(to: file, options: .atomic)
+            downloadState = .ready(file)
+        } catch {
+            downloadState = .failed(error.localizedDescription)
+        }
+    }
+
+    func resetDownload() {
+        downloadState = .idle
     }
 
     func check() async {
