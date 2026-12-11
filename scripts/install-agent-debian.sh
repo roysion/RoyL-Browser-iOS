@@ -55,7 +55,13 @@ log "Node: $(node -v)"
 log "获取 agent 代码"
 rm -rf "$INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
-curl -fsSL "$REPO/archive/refs/heads/$BRANCH.tar.gz" | tar xz -C /tmp
+TARBALL="$REPO/archive/refs/heads/$BRANCH.tar.gz"
+if ! curl -fsSL --max-time 30 "$TARBALL" -o /tmp/royl-agent.tar.gz; then
+  warn "GitHub 直连失败，改用镜像重试"
+  curl -fsSL --max-time 60 "https://ghproxy.net/$TARBALL" -o /tmp/royl-agent.tar.gz
+fi
+tar xzf /tmp/royl-agent.tar.gz -C /tmp
+rm -f /tmp/royl-agent.tar.gz
 SRC=$(ls -d /tmp/RoyL-Browser-iOS-* | head -n 1)
 cp -R "$SRC/agent/." "$INSTALL_DIR/"
 rm -rf "$SRC"
