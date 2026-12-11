@@ -279,7 +279,11 @@
   }
 
   safe(function () {
-    def(dateProto, 'getTimezoneOffset', function () {
+    // 注意：必须用「方法替换」，不能用 defValue/def（那会定义成取值器，
+    // 页面里 d.getTimezoneOffset() 会报 "is not a function"）
+    patchMethod(dateProto, 'getTimezoneOffset', function (orig, args) {
+      void orig;
+      void args;
       return -tzOffsetMinutes(this);
     });
 

@@ -10,8 +10,12 @@ final class TabHostView: UIView {
     weak var engine: BrowserEngine?
     private(set) var appliedMode: String = "adaptive"
     private var activeWebView: WKWebView?
-    private var zoom: CGFloat = 1        // 相对"适配宽度"的用户缩放
-    private var pinchStart: CGFloat = 1
+    private var zoom: CGFloat = 1              // 相对"适配屏幕"的缩放倍数（>=1）
+    private var offset: CGPoint = .zero        // 放大后的平移（像素）
+    private var pinchStartZoom: CGFloat = 1
+    private var pinchStartOffset: CGPoint = .zero
+    private var pinchAnchor: CGPoint = .zero
+    private var panStartOffset: CGPoint = .zero
     private var lastActiveID: UUID?
     private var lastMode: String = ""
 
@@ -20,7 +24,14 @@ final class TabHostView: UIView {
         backgroundColor = .black
         clipsToBounds = true
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.cancelsTouchesInView = false
         addGestureRecognizer(pinch)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleTwoFingerPan(_:)))
+        pan.minimumNumberOfTouches = 2
+        pan.maximumNumberOfTouches = 2
+        pan.cancelsTouchesInView = false
+        addGestureRecognizer(pan)
     }
 
     required init?(coder: NSCoder) {
@@ -45,6 +56,8 @@ final class TabHostView: UIView {
         let resolvedWebView = resolved?.webView
         if resolvedWebView !== activeWebView {
             activeWebView = resolvedWebView
+            zoom = 1
+            offset = .zero
             needsLayout = true
 
             // 切换到新标签时暂停被隐藏标签的媒体，避免后台继续出声
@@ -107,7 +120,17 @@ final class TabHostView: UIView {
             let targetBounds = CGRect(origin: .zero, size: logical)
             let targetTransform = CGAffineTransform(scaleX: scale, y: scale)
             let scaled = CGSize(width: logical.width * scale, height: logical.height * scale)
-            let targetCenter = CGPoint(x: max(scaled.width, 1) / 2, y: max(scaled.height, 1) / 2)
+
+            // 放大后允许平移，并夹在内容范围内（不会拖出黑边）
+            let maxOffsetX = max(0, scaled.width - bounds.width)
+            let maxOffsetY = max(0, scaled.height - bounds.height)
+            offset.x = min(max(0, offset.x), maxOffsetX)
+            offset.y = min(max(0, offset.y), maxOffsetY)
+
+            let targetCenter = CGPoint(
+                x: max(scaled.width, 1) / 2 - offset.x,
+                y: max(scaled.height, 1) / 2 - offset.y
+            )
 
             if webView.transform != .identity { webView.transform = .identity }
             if webView.bounds != targetBounds { webView.bounds = targetBounds }
@@ -125,9 +148,41 @@ final class TabHostView: UIView {
         guard appliedMode == "desktop" else { return }
         switch recognizer.state {
         case .began:
-            pinchStart = zoom
+            pinchStartZoom = zoom
+            pinchStartOffset = offset
+            pinchAnchor = recognizer.location(in: self)
         case .changed:
-            zoom = min(4.0, max(0.5, pinchStart * recognizer.scale))
+            let next = min(5.0, max(1.0, pinchStartZoom * recognizer.scale))
+            let ratio = next / max(pinchStartZoom, 0.0001)
+            // 以双指中心为锚点缩放
+            offset = CGPoint(
+                x: (pinchAnchor.x + pinchStartOffset.x) * ratio - pinchAnchor.x,
+                y: (pinchAnchor.y + pinchStartOffset.y) * ratio - pinchAnchor.y
+            )
+            zoom = next
+            setNeedsLayout()
+        case .ended, .cancelled, .failed:
+            if zoom <= 1.02 {
+                zoom = 1
+                offset = .zero
+                setNeedsLayout()
+            }
+        default:
+            break
+        }
+    }
+
+    @objc private func handleTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
+        guard appliedMode == "desktop", zoom > 1.02 else { return }
+        switch recognizer.state {
+        case .began:
+            panStartOffset = offset
+        case .changed:
+            let translation = recognizer.translation(in: self)
+            offset = CGPoint(
+                x: panStartOffset.x - translation.x,
+                y: panStartOffset.y - translation.y
+            )
             setNeedsLayout()
         default:
             break
