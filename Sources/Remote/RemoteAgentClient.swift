@@ -10,14 +10,18 @@ struct RemoteAgentConfig: Codable, Equatable {
     var workerId: String = ""
     var width: Int = 1440
     var height: Int = 900
+    /// 由 Caddy 等反代终止 TLS 时打开；旧配置没有这个字段，nil 按关闭处理。
+    var tls: Bool?
 
     static let storageKey = "royl.remote.config"
+
+    var usesTLS: Bool { tls == true }
 
     var baseURL: URL? {
         let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, (1...65535).contains(port) else { return nil }
         var components = URLComponents()
-        components.scheme = "http"
+        components.scheme = usesTLS ? "https" : "http"
         components.host = trimmed
         components.port = port
         return components.url
@@ -153,7 +157,7 @@ final class RemoteAgentClient: ObservableObject {
         let trimmed = config.host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw RemoteError.invalidHost }
         var components = URLComponents()
-        components.scheme = "ws"
+        components.scheme = config.usesTLS ? "wss" : "ws"
         components.host = trimmed
         components.port = config.port
         components.path = path

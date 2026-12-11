@@ -77,6 +77,45 @@ curl -s http://127.0.0.1:8765/api/health
 - 每个环境一个 Chromium 进程 + 独立 `user-data-dir`（`/var/lib/royl-agent/profiles/<id>`）
 - 服务器需要中文字体，否则中文站点显示方块；脚本已装 `fonts-noto-cjk`
 
+## TLS 反代（Caddy）
+
+8765 是明文 HTTP。要加密就套一层 Caddy，让它终止 TLS 并转发到 agent：
+
+```caddyfile
+{
+	admin off
+}
+
+# sslip.io 会把 68-164-22-137.sslip.io 解析到 68.164.22.137，无需自己买域名
+68-164-22-137.sslip.io {
+	encode gzip
+
+	reverse_proxy 127.0.0.1:8765 {
+		flush_interval -1      # 串流要有数据立刻下发
+	}
+}
+```
+
+```bash
+useradd --system --home /var/lib/caddy --shell /usr/sbin/nologin caddy
+mkdir -p /var/log/caddy && chown -R caddy:caddy /var/log/caddy /var/lib/caddy
+curl -fsSL "https://caddyserver.com/api/download?os=linux&arch=amd64" -o /usr/local/bin/caddy
+chmod +x /usr/local/bin/caddy
+caddy validate --config /etc/caddy/Caddyfile
+systemctl enable --now caddy
+```
+
+要点：
+
+- **Let's Encrypt 的 HTTP-01 校验需要 80 端口对公网可达**；443 留给 TLS。两个端口要被云厂商安全组和本机防火墙同时放行。
+- 非 root 运行 Caddy 要给它绑定特权端口的权限：
+  `AmbientCapabilities=CAP_NET_BIND_SERVICE` + `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`。
+- 日志目录必须先 `chown caddy:caddy`，否则启动时报 `permission denied`。
+- 配置了 `admin off` 后 `caddy reload` 连不上管理接口，改配置要用 `systemctl restart caddy`。
+- 走 TLS 后，iPhone 端「远端 Chromium」打开 **TLS 加密**开关，主机填域名、端口填 443。
+- 建议 TLS 跑通后把 agent 收回 `127.0.0.1`，公网只留 Caddy 一个入口。
+- 证书位置：`/var/lib/caddy/.local/share/caddy/certificates/`；Caddy 会自动续期。
+
 ## 常见问题
 
 | 现象 | 处理 |

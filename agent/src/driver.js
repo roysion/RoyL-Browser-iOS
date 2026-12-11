@@ -168,6 +168,25 @@ export class ChromiumDriver extends EventEmitter {
     await cdp.send('Runtime.enable', {}, s);
     await cdp.send('Log.enable', {}, s).catch(() => {});
 
+    // --user-agent 只改 UA 字符串，navigator.platform 仍暴露真实平台。
+    // 「Windows UA + Linux x86_64」是风控最爱查的矛盾组合，这里一并覆盖。
+    if (this.profile.userAgent) {
+      const ua = String(this.profile.userAgent);
+      const platform = /Windows/i.test(ua)
+        ? 'Win32'
+        : /Macintosh|Mac OS X/i.test(ua)
+          ? 'MacIntel'
+          : /Android/i.test(ua)
+            ? 'Linux armv8l'
+            : /iPhone|iPad|iPod/i.test(ua)
+              ? 'iPhone'
+              : 'Linux x86_64';
+      const acceptLanguage = this.profile.locale || this.profile.language || 'en-US';
+      await cdp
+        .send('Emulation.setUserAgentOverride', { userAgent: ua, platform, acceptLanguage }, s)
+        .catch((err) => this.log('user-agent-error', { message: err.message }));
+    }
+
     // 固定视口，坐标换算才稳定
     await cdp.send(
       'Emulation.setDeviceMetricsOverride',

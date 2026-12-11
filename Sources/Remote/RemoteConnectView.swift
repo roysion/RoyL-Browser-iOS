@@ -29,10 +29,14 @@ struct RemoteConnectView: View {
                     SecureField("令牌（agent 启动时打印）", text: $config.token)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
+                    Toggle("TLS 加密（https / wss）", isOn: Binding(
+                        get: { config.tls == true },
+                        set: { config.tls = $0 }
+                    ))
                 } header: {
                     Text("agent 地址")
                 } footer: {
-                    Text("在电脑上运行 `cd agent && npm start`，终端会打印局域网地址与令牌。")
+                    Text("在电脑上运行 `cd agent && npm start`，终端会打印局域网地址与令牌。走 Caddy 等反代时打开 TLS，端口填 443（或反代端口）。")
                 }
 
                 Section {
