@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "Sources/Proxy/SSHTunnel.swift"
+      - "Sources/Proxy/LocalProxy.swift"
+      - "Sources/Proxy/IPPreference.swift"
       - "ssh-test/**"
       - ".github/workflows/ssh-tunnel.yml"
   workflow_dispatch:
