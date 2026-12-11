@@ -48,7 +48,7 @@ struct BrowserSceneView: View {
             toolbar
         }
         .background(Color.black.ignoresSafeArea())
-        .task { await engine.prepare() }
+        .task { @MainActor in await engine.prepare() }
         .onChange(of: engine.activeTabID) { _, _ in
             addressField = engine.addressText
         }
@@ -253,7 +253,7 @@ struct BrowserSceneView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                 Button("重试") {
-                    Task { await engine.prepare() }
+                    Task { @MainActor in await engine.prepare() }
                 }
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 18)

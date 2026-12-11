@@ -24,7 +24,10 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 一个环境 = 一个 BrowserEngine，内部可以开多个标签页
+/// 一个环境 = 一个 BrowserEngine，内部可以开多个标签页。
+/// 必须是 MainActor：WKWebView / WKWebViewConfiguration 只能在主线程创建与访问，
+/// 否则 WebKit 会在后台线程断言崩溃（EXC_BREAKPOINT @ defaultWebpagePreferences）。
+@MainActor
 final class BrowserEngine: NSObject, ObservableObject {
     let profile: Profile
     let session: WebSession
@@ -64,10 +67,6 @@ final class BrowserEngine: NSObject, ObservableObject {
         self.session = WebSession(profile: profile)
         super.init()
         proxyMessage = "准备中…"
-    }
-
-    deinit {
-        observations.values.forEach { $0.forEach { $0.invalidate() } }
     }
 
     // MARK: - 生命周期

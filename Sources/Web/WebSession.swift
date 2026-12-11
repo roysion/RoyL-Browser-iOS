@@ -3,6 +3,7 @@ import WebKit
 
 /// 一个环境对应一个 WebSession：独立的 WKWebsiteDataStore（Cookie/缓存/存储完全隔离）
 /// + 独立的代理 + 独立的注入脚本。
+@MainActor
 final class WebSession {
     let profile: Profile
     let store: WKWebsiteDataStore
@@ -121,7 +122,7 @@ final class WebSession {
         }
     }
 
-    static func wipeStore(identifier: String, completion: @escaping () -> Void) {
+    nonisolated static func wipeStore(identifier: String, completion: @escaping () -> Void) {
         guard let uuid = UUID(uuidString: identifier) else {
             completion()
             return
