@@ -175,6 +175,10 @@ struct Profile: Identifiable, Codable, Hashable {
         }
     }
 
+    var ipPreferenceValue: IPPreference {
+        IPPreference(rawValue: ipPreference) ?? .auto
+    }
+
     /// 供注入脚本使用的完整配置
     func injectionPayload() -> [String: Any] {
         var payload: [String: Any] = [:]
