@@ -32,9 +32,10 @@ jobs:
       - name: 运行 UI 冒烟测试
         run: |
           set -o pipefail
+          set +e
           for NAME in "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 16" "iPhone 15 Pro" "iPhone 15"; do
             echo "==== 尝试 $NAME ===="
-            xcodebuild test \
+            xcodebuild test -only-testing:RoyLBrowserUITests \
               -project RoyLBrowser.xcodeproj \
               -scheme RoyLBrowser \
               -destination "platform=iOS Simulator,name=$NAME" \
