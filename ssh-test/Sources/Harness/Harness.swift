@@ -30,6 +30,7 @@ struct Harness {
             print("tunnel error: \(message)")
         }
 
+        var failures: [String] = []
         do {
             let localPort = try await tunnel.start()
             print("本地 SOCKS5: 127.0.0.1:\(localPort)（主机密钥指纹 \(tunnel.hostKeyFingerprint ?? "-")）")
@@ -47,15 +48,44 @@ struct Harness {
 
             print("PASS: SSH 隧道 → 本地 SOCKS5 → 目标站点 全链路可用")
             tunnel.stop()
-            exit(0)
         } catch {
-            print("FAIL: \(error.localizedDescription)")
-            tunnel.stop()
-            exit(1)
+            print("FAIL(ssh): \(error.localizedDescription)")
+            failures.append("ssh")
         }
+
+        // 直连代理 + 协议族强制
+        let ipv4OK = await testDirect(family: AF_INET, name: "强制 IPv4", target: target)
+        let ipv6OK = await testDirect(family: AF_INET6, name: "强制 IPv6", target: env["TARGET6"] ?? "[::1]:8082")
+        if ipv4OK == false { failures.append("ipv4") }
+        if ipv6OK == false { failures.append("ipv6") }
+
+        if failures.isEmpty {
+            print("ALL PASS: SSH 隧道 / 直连 IPv4 / 直连 IPv6")
+            exit(0)
+        }
+        print("FAILED cases: \(failures.joined(separator: ", "))")
+        exit(1)
     }
 
-    /// 走 SOCKS5（无认证）发一个 HTTP GET，读到 EOF 为止
+    static func testDirect(family: Int32, name: String, target: String) async -> Bool {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        let proxy = LocalProxy(group: group, upstream: DirectUpstream(family: family))
+        var ok = false
+        do {
+            let port = try await proxy.start()
+            print("[\(name)] 本地 SOCKS5: 127.0.0.1:\(port) → \(proxy.label)")
+            let response = try fetchThroughSOCKS(port: port, target: target)
+            ok = response.contains("ROYL_OK")
+            print(ok ? "PASS(\(name)): 通过 \(DNSResolver.familyName(family)) 取到内容"
+                     : "FAIL(\(name)): 响应异常 \(response.prefix(120))")
+        } catch {
+            print("FAIL(\(name)): \(error.localizedDescription)")
+        }
+        proxy.stop()
+        group.shutdownGracefully { _ in }
+        return ok
+    }
+
     static func fetchThroughSOCKS(port: Int, target: String) throws -> String {
         let parts = target.split(separator: ":")
         guard parts.count == 2, let targetPort = UInt16(parts[1]) else {

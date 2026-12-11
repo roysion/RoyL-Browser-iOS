@@ -40,13 +40,15 @@ jobs:
           sleep 2
           echo "sshd ready"
 
-      - name: 启动 HTTP 源站
+      - name: 启动 HTTP 源站（IPv4 + IPv6）
         run: |
           mkdir -p /tmp/www
           echo ROYL_OK > /tmp/www/index.html
-          nohup python3 -m http.server 8081 --directory /tmp/www > /tmp/http.log 2>&1 &
+          nohup python3 -m http.server 8081 --bind 127.0.0.1 --directory /tmp/www > /tmp/http4.log 2>&1 &
+          nohup python3 -m http.server 8082 --bind ::1 --directory /tmp/www > /tmp/http6.log 2>&1 &
           sleep 2
           curl -s http://127.0.0.1:8081/index.html
+          curl -s "http://[::1]:8082/index.html"
 
       - name: 编译并做真实 SSH 隧道联调
         working-directory: ssh-test
@@ -54,5 +56,7 @@ jobs:
           set -euo pipefail
           mkdir -p Sources/Harness
           cp ../Sources/Proxy/SSHTunnel.swift Sources/Harness/
+          cp ../Sources/Proxy/LocalProxy.swift Sources/Harness/
+          cp ../Sources/Proxy/IPPreference.swift Sources/Harness/
           swift build -c release
           ./.build/release/ssh-tunnel-harness
