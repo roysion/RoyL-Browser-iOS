@@ -200,7 +200,6 @@ enum AppMaintenance {
     static func purgeFileCaches() {
         let fileManager = FileManager.default
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
-        let tmp = fileManager.temporaryDirectory
 
         if let caches {
             let ownSuffixes = ["RoyL", "RoyLBrowser", "com.royl"]
