@@ -58,6 +58,10 @@ final class UpdateCenter: ObservableObject {
     @Published private(set) var lastChecked: Date?
     @Published private(set) var checkMessage: String?
     @Published private(set) var downloadState: DownloadState = .idle
+    /// 是否显示右下角的升级浮窗
+    @Published var showPrompt = false
+    /// 下载完成后自动弹出的系统共享菜单
+    @Published var autoShare = false
 
     var downloadedFile: URL? {
         if case let .ready(url) = downloadState { return url }
@@ -109,6 +113,8 @@ final class UpdateCenter: ObservableObject {
             try? FileManager.default.removeItem(at: file)
             try data.write(to: file, options: .atomic)
             downloadState = .ready(file)
+            showPrompt = false
+            autoShare = true
         } catch {
             downloadState = .failed(error.localizedDescription)
         }
@@ -116,6 +122,10 @@ final class UpdateCenter: ObservableObject {
 
     func resetDownload() {
         downloadState = .idle
+    }
+
+    func dismissPrompt() {
+        showPrompt = false
     }
 
     func check() async {
@@ -168,6 +178,7 @@ final class UpdateCenter: ObservableObject {
             lastChecked = Date()
             if let latest, AppVersion.isNewer(latest.version, than: AppVersion.currentShort) {
                 checkMessage = "发现新版本 v\(latest.version)"
+                showPrompt = true
             } else {
                 checkMessage = "已是最新版本（v\(AppVersion.currentShort)）"
             }

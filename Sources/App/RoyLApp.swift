@@ -42,10 +42,25 @@ struct RoyLApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
+    @ObservedObject private var updates = UpdateCenter.shared
 
     var body: some View {
         NavigationStack {
             ProfileListView()
+        }
+        .overlay(alignment: .bottom) {
+            if updates.showPrompt, let release = updates.latest, updates.hasUpdate {
+                UpdatePromptCard(updates: updates, release: release)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: updates.showPrompt)
+        .sheet(isPresented: $updates.autoShare) {
+            if let file = updates.downloadedFile {
+                ActivityView(items: [file]).ignoresSafeArea()
+            }
         }
     }
 }
