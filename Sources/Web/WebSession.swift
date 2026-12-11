@@ -29,6 +29,9 @@ final class WebSession {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        // 很多站点（含 SPA 菜单）用 window.open 做跳转；默认 false 会被 WebKit 静默丢弃，
+        // 表现就是"点击没有任何反应"。
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         if #available(iOS 15.4, *) {

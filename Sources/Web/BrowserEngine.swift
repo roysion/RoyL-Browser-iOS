@@ -560,11 +560,28 @@ extension BrowserEngine: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // target=_blank：按当前环境的配置新开一个标签页
-        if let url = navigationAction.request.url {
-            _ = openTab(startPage: false, url: url)
+        let target = navigationAction.request.url?.absoluteString ?? ""
+
+        // 有明确地址：按当前环境配置开新标签页，由我们接管
+        if !target.isEmpty, target != "about:blank" {
+            _ = openTab(startPage: false, url: navigationAction.request.url)
+            return nil
         }
-        return nil
+
+        // about:blank / 空地址：站点通常会往新窗口里写内容或再改 location，
+        // 必须返回一个真实的 WKWebView 给它，否则 window.open 得到 null，脚本后续全部失效。
+        let popup = WKWebView(frame: .zero, configuration: configuration)
+        popup.customUserAgent = profile.effectiveUA
+        popup.navigationDelegate = self
+        popup.uiDelegate = self
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "royl")
+
+        let tab = BrowserTab(webView: popup)
+        tabs.append(tab)
+        activeTabID = tab.id
+        bind(tab)
+        selectTab(tab)
+        return popup
     }
 
     func webView(_ webView: WKWebView,
