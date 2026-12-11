@@ -211,8 +211,8 @@ enum AppMaintenance {
                 try? fileManager.removeItem(at: item)
             }
         }
-        if let tmp {
-            guard let items = try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else { return }
+        let tmp = fileManager.temporaryDirectory
+        if let items = try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) {
             for item in items {
                 try? fileManager.removeItem(at: item)
             }
