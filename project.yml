@@ -79,6 +79,19 @@ targets:
           NSAllowsArbitraryLoadsInWebContent: true
           NSAllowsLocalNetworking: true
 
+  RoyLBrowserUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: RoyLBrowser
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.royl.browser.ios.uitests
+        TEST_TARGET_NAME: RoyLBrowser
+
 schemes:
   RoyLBrowser:
     build:
@@ -86,6 +99,10 @@ schemes:
         RoyLBrowser: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - RoyLBrowserUITests
     profile:
       config: Release
     analyze:

@@ -1,0 +1,72 @@
+name: ui-smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "UITests/**"
+      - "project.yml"
+      - ".github/workflows/ui-smoke.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ui-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: 列出可用模拟器
+        run: xcrun simctl list devices available | head -40
+
+      - name: 运行 UI 冒烟测试
+        run: |
+          set -o pipefail
+          for NAME in "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 16" "iPhone 15 Pro" "iPhone 15"; do
+            echo "==== 尝试 $NAME ===="
+            xcodebuild test \
+              -project RoyLBrowser.xcodeproj \
+              -scheme RoyLBrowser \
+              -destination "platform=iOS Simulator,name=$NAME" \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              ENABLE_BITCODE=NO \
+              -resultBundlePath "result-$NAME.xcresult" > "test-$NAME.log" 2>&1
+            STATUS=$?
+            if [ $STATUS -eq 0 ]; then
+              echo "PASS on $NAME"
+              tail -40 "test-$NAME.log"
+              exit 0
+            fi
+            if grep -q "Unable to find a destination matching" "test-$NAME.log"; then
+              echo "模拟器 $NAME 不存在，换下一个"
+              continue
+            fi
+            echo "FAIL on $NAME"
+            grep -n "error:\|Assertion Failure\|Fatal\|crash\|quit unexpectedly" "test-$NAME.log" | head -40
+            tail -120 "test-$NAME.log"
+            exit 1
+          done
+          echo "没有可用的模拟器"
+          exit 1
+
+      - name: 上传测试日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-logs
+          path: |
+            test-*.log
+            result-*.xcresult
+          if-no-files-found: ignore
+          retention-days: 14

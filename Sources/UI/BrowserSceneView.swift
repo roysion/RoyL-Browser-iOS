@@ -108,6 +108,7 @@ struct BrowserSceneView: View {
                         .frame(width: 28, height: 28)
                         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }
+                .accessibilityIdentifier("addTab")
                 .padding(.leading, 2)
             }
             .padding(.horizontal, 10)
@@ -160,6 +161,7 @@ struct BrowserSceneView: View {
                 .textInputAutocapitalization(.never)
                 .submitLabel(.go)
                 .onSubmit { engine.submit(addressField) }
+                .accessibilityIdentifier("addressField")
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -184,6 +186,7 @@ struct BrowserSceneView: View {
                     .background(Color.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("closeBrowser")
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
