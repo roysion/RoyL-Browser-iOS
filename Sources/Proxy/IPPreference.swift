@@ -216,7 +216,7 @@ final class DirectUpstream: SOCKSUpstream {
                         }
                     }
                 case .failure:
-                    self.connect(addresses: addresses, index: index + 1, local: local, promise: promise, host: host)
+                    self.connect(addresses: addresses, index: index + 1, port: port, local: local, promise: promise, host: host)
                 }
             }
     }
