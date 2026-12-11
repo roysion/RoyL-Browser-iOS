@@ -338,11 +338,7 @@ final class BrowserEngine: NSObject, ObservableObject {
         webView.find(keyword, configuration: configuration) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if result.matchFound {
-                    self.findStatus = "第 \(result.matchIndex + 1) 个匹配"
-                } else {
-                    self.findStatus = "未找到"
-                }
+                self.findStatus = result.matchFound ? "已定位匹配内容" : "未找到"
             }
         }
     }
