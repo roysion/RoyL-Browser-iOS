@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.4.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.4.0)**（iPhone / iOS 17.0+，含多标签 / 书签 / 历史 / 下载）
+**最新版本：[v0.5.0 未签名 IPA](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.5.0)**（iPhone / iOS 17.0+，含闪退修复 / IP 协议强制 / PC 排版 / 自动更新）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
