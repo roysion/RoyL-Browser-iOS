@@ -7,6 +7,7 @@ on:
       - "Sources/**"
       - "UITests/**"
       - "project.yml"
+      - "scripts/parse_ips.py"
       - ".github/workflows/ui-smoke.yml"
   workflow_dispatch:
 
@@ -26,27 +27,23 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: 列出可用模拟器
-        run: xcrun simctl list devices available | head -40
-
       - name: 运行 UI 冒烟测试
         run: |
           set -o pipefail
           set +e
           for NAME in "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 16" "iPhone 15 Pro" "iPhone 15"; do
             echo "==== 尝试 $NAME ===="
-            xcodebuild test -only-testing:RoyLBrowserUITests \
+            xcodebuild test \
               -project RoyLBrowser.xcodeproj \
               -scheme RoyLBrowser \
               -destination "platform=iOS Simulator,name=$NAME" \
               -derivedDataPath build \
               CODE_SIGNING_ALLOWED=NO \
-              ENABLE_BITCODE=NO \
-              -resultBundlePath "result-$NAME.xcresult" > "test-$NAME.log" 2>&1
+              -only-testing:RoyLBrowserUITests > "test-$NAME.log" 2>&1
             STATUS=$?
             if [ $STATUS -eq 0 ]; then
               echo "PASS on $NAME"
-              tail -40 "test-$NAME.log"
+              tail -30 "test-$NAME.log"
               exit 0
             fi
             if grep -q "Unable to find a destination matching" "test-$NAME.log"; then
@@ -54,12 +51,22 @@ jobs:
               continue
             fi
             echo "FAIL on $NAME"
-            grep -n "error:\|Assertion Failure\|Fatal\|crash\|quit unexpectedly" "test-$NAME.log" | head -40
-            tail -120 "test-$NAME.log"
+            grep -n "error:\|Assertion Failure\|Fatal\|crash\|quit unexpectedly\|Lost connection" "test-$NAME.log" | head -30
+            tail -80 "test-$NAME.log"
             exit 1
           done
           echo "没有可用的模拟器"
           exit 1
+
+      - name: 收集崩溃日志
+        if: always()
+        run: |
+          mkdir -p crash
+          cp ~/Library/Logs/DiagnosticReports/*.ips crash/ 2>/dev/null || true
+          ls -la crash | head -20
+          if ls crash/*.ips >/dev/null 2>&1; then
+            python3 scripts/parse_ips.py crash/*.ips 2>&1 | head -120
+          fi
 
       - name: 上传测试日志
         if: always()
@@ -68,6 +75,6 @@ jobs:
           name: ui-test-logs
           path: |
             test-*.log
-            result-*.xcresult
+            crash/*.ips
           if-no-files-found: ignore
           retention-days: 14

@@ -11,6 +11,9 @@ final class TabHostView: UIView {
     private(set) var appliedMode: String = "adaptive"
     private var zoom: CGFloat = 1        // 相对"适配宽度"的用户缩放
     private var pinchStart: CGFloat = 1
+    private var lastActiveID: UUID?
+    private var lastMode: String = ""
+    private var lastSize: CGSize = .zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -27,40 +30,62 @@ final class TabHostView: UIView {
     func sync(engine: BrowserEngine?) {
         self.engine = engine
         guard let engine else { return }
+
+        var needsLayout = false
         for tab in engine.tabs where tab.webView.superview !== self {
             tab.webView.frame = CGRect(origin: .zero, size: CGSize(width: 1024, height: 768))
             addSubview(tab.webView)
+            needsLayout = true
         }
-        let active = engine.activeTab?.webView
+
+        let activeTab = engine.activeTab
+        let active = activeTab?.webView
+        if activeTab?.id != lastActiveID {
+            lastActiveID = activeTab?.id
+            needsLayout = true
+            (active as? WKWebView)?.scrollView.pinchGestureRecognizer?.isEnabled =
+                engine.profile.viewportMode != "desktop"
+        }
+        if engine.profile.viewportMode != lastMode {
+            lastMode = engine.profile.viewportMode
+            needsLayout = true
+        }
+
         for sub in subviews {
-            sub.isHidden = (sub !== active)
+            let hidden = (sub !== active)
+            if sub.isHidden != hidden { sub.isHidden = hidden }
         }
-        if let active, engine.profile.viewportMode == "desktop" {
-            (active as? WKWebView)?.scrollView.pinchGestureRecognizer?.isEnabled = false
-        } else if let active {
-            (active as? WKWebView)?.scrollView.pinchGestureRecognizer?.isEnabled = true
-        }
-        setNeedsLayout()
+
+        if needsLayout { setNeedsLayout() }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let engine, let webView = engine.activeTab?.webView, bounds.width > 0, bounds.height > 0 else { return }
 
-        if engine.profile.viewportMode == "desktop" {
-            // 固定桌面视口
+        let desktop = engine.profile.viewportMode == "desktop"
+        lastSize = bounds.size
+
+        if desktop {
             let logical = CGSize(width: 1920, height: 1080)
             let fit = min(bounds.width / logical.width, bounds.height / logical.height)
             let scale = fit * zoom
-            webView.transform = .identity
-            webView.bounds = CGRect(origin: .zero, size: logical)
-            webView.transform = CGAffineTransform(scaleX: scale, y: scale)
+            let targetBounds = CGRect(origin: .zero, size: logical)
+            let targetTransform = CGAffineTransform(scaleX: scale, y: scale)
             let scaled = CGSize(width: logical.width * scale, height: logical.height * scale)
-            webView.center = CGPoint(x: max(scaled.width, 1) / 2, y: max(scaled.height, 1) / 2)
+            let targetCenter = CGPoint(x: max(scaled.width, 1) / 2, y: max(scaled.height, 1) / 2)
+
+            // 只在真的变化时才写，避免 WebKit 重排 → 进度回调 → 再布局的死循环
+            if webView.bounds != targetBounds {
+                webView.transform = .identity
+                webView.bounds = targetBounds
+            }
+            if webView.transform != targetTransform { webView.transform = targetTransform }
+            if webView.center != targetCenter { webView.center = targetCenter }
             appliedMode = "desktop"
         } else {
-            webView.transform = .identity
-            webView.frame = bounds
+            if webView.transform != .identity { webView.transform = .identity }
+            if webView.frame != bounds { webView.frame = bounds }
             appliedMode = "adaptive"
         }
     }
