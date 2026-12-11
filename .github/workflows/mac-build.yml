@@ -1,0 +1,57 @@
+name: mac-build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "macOS/**"
+      - "Sources/**"
+      - "Resources/**"
+      - "project.yml"
+      - ".github/workflows/mac-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build macOS app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project RoyLBrowser.xcodeproj \
+            -scheme RoyLBrowserMac \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p out
+          cp -R "$APP" out/
+          ditto -c -k --sequesterRsrc --keepParent "$APP" RoyLBrowser-mac-unsigned.zip
+          ls -lh RoyLBrowser-mac-unsigned.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoyLBrowser-mac
+          path: RoyLBrowser-mac-unsigned.zip
+          if-no-files-found: error
+          retention-days: 90
