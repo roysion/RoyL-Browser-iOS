@@ -55,7 +55,11 @@ enum DNSResolver {
     static func resolve(host: String, port: Int, family: Int32?) throws -> [SocketAddress] {
         var hints = addrinfo()
         hints.ai_family = family ?? AF_UNSPEC
+        #if canImport(Glibc)
+        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        #else
         hints.ai_socktype = SOCK_STREAM
+        #endif
         hints.ai_flags = AI_ADDRCONFIG
 
         var result: UnsafeMutablePointer<addrinfo>?

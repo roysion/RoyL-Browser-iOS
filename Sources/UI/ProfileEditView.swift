@@ -20,6 +20,7 @@ struct ProfileEditView: View {
                 uaSection
                 proxySection
                 regionSection
+                layoutSection
                 screenSection
                 protectionSection
                 locationSection
@@ -243,9 +244,9 @@ struct ProfileEditView: View {
         }
     }
 
-    // MARK: 屏幕与硬件
+    // MARK: 排版
 
-    private var screenSection: some View {
+    private var layoutSection: some View {
         Section {
             Picker("页面排版", selection: $draft.viewportMode) {
                 Text("自适应屏幕").tag("adaptive")
@@ -257,7 +258,11 @@ struct ProfileEditView: View {
         } footer: {
             Text("很多网站在手机宽度下会切成移动端排版。选「PC 1920×1080」会把页面按 1920 宽的桌面视口渲染，再整体缩放到屏幕，双指可放大阅读。修改后需重新打开环境。")
         }
+    }
 
+    // MARK: 屏幕与硬件
+
+    private var screenSection: some View {
         Section {
             Picker("屏幕", selection: $draft.screenMode) {
                 Text("跟随设备").tag("device")

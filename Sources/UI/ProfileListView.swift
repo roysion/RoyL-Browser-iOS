@@ -54,8 +54,25 @@ struct ProfileListView: View {
     @State private var editing: Profile?
     @State private var running: Profile?
 
+    @ObservedObject private var updates = UpdateCenter.shared
+
     var body: some View {
         List {
+            if updates.hasUpdate, let latest = updates.latest {
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("有新版本 \(latest.version)")
+                                .font(.footnote.weight(.semibold))
+                            Text("设置 → 软件更新 查看")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             ForEach(store.groups, id: \.self) { group in
                 Section {
                     ForEach(store.profiles.filter { $0.group == group }) { profile in
@@ -146,6 +163,9 @@ struct SettingsView: View {
     @State private var showingImport = false
     @State private var showingRemote = false
     @State private var showingClearConfirm = false
+    @ObservedObject private var updates = UpdateCenter.shared
+    @State private var purging = false
+    @State private var cacheMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -176,6 +196,69 @@ struct SettingsView: View {
                         showingRemote = true
                     } label: {
                         Label("远端 Chromium（真引擎）", systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                }
+
+                Section("软件更新") {
+                    LabeledContent("当前版本", value: AppVersion.current)
+                    if let latest = updates.latest {
+                        LabeledContent("最新版本", value: latest.version)
+                    }
+                    Button {
+                        Task { await updates.check() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if updates.checking { ProgressView().controlSize(.small) }
+                            Text(updates.checking ? "检查中…" : "检查更新")
+                        }
+                    }
+                    .disabled(updates.checking)
+
+                    if updates.hasUpdate, let latest = updates.latest {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("发现新版本 \(latest.version)")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.orange)
+                            if !latest.notes.isEmpty {
+                                Text(latest.notes)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(6)
+                            }
+                            if let page = latest.pageURL {
+                                Link("打开发布页下载", destination: page)
+                                    .font(.footnote)
+                            }
+                            Text("下载后用 Sideloadly / 证书重新签名覆盖安装；环境配置、书签、历史都会保留，升级时自动清理 Web 缓存。")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    if let error = updates.error {
+                        Text(error).font(.caption2).foregroundStyle(.red)
+                    }
+                }
+
+                Section("维护") {
+                    Button {
+                        Task {
+                            purging = true
+                            cacheMessage = nil
+                            AppMaintenance.purgeFileCaches()
+                            await AppMaintenance.purgeWebCaches()
+                            purging = false
+                            cacheMessage = "已清理缓存，环境配置、书签、历史、下载文件都保留"
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if purging { ProgressView().controlSize(.small) }
+                            Label("清理缓存（保留环境与设置）", systemImage: "eraser")
+                        }
+                    }
+                    .disabled(purging)
+                    if let cacheMessage {
+                        Text(cacheMessage).font(.caption2).foregroundStyle(.green)
                     }
                 }
 

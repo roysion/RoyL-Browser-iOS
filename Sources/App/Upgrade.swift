@@ -1,0 +1,169 @@
+import Foundation
+import SwiftUI
+import WebKit
+
+// MARK: - 版本比较
+
+enum AppVersion {
+    static var current: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+        return "\(short) (\(build))"
+    }
+
+    static var currentShort: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+
+    /// 语义化比较：0.5.0 > 0.4.1
+    static func isNewer(_ lhs: String, than rhs: String) -> Bool {
+        let left = lhs.split(separator: ".").map { Int($0) ?? 0 }
+        let right = rhs.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(left.count, right.count)
+        for index in 0..<count {
+            let l = index < left.count ? left[index] : 0
+            let r = index < right.count ? right[index] : 0
+            if l != r { return l > r }
+        }
+        return false
+    }
+}
+
+// MARK: - 更新检查
+
+struct AppRelease: Equatable {
+    let version: String
+    let title: String
+    let notes: String
+    let pageURL: URL?
+    let downloadURL: URL?
+}
+
+@MainActor
+final class UpdateCenter: ObservableObject {
+    static let shared = UpdateCenter()
+
+    private static let repo = "roysion/RoyL-Browser-iOS"
+
+    @Published private(set) var latest: AppRelease?
+    @Published private(set) var checking = false
+    @Published var error: String?
+    @Published private(set) var lastChecked: Date?
+
+    var hasUpdate: Bool {
+        guard let latest else { return false }
+        return AppVersion.isNewer(latest.version, than: AppVersion.currentShort)
+    }
+
+    func check() async {
+        guard !checking else { return }
+        checking = true
+        error = nil
+        defer { checking = false }
+
+        guard let url = URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("RoyL-Browser-iOS", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode == 404 {
+                // 仓库没有 release 时不算错误
+                latest = nil
+                lastChecked = Date()
+                return
+            }
+            guard
+                let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let tag = object["tag_name"] as? String
+            else {
+                error = "更新信息格式异常"
+                return
+            }
+            let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            var download: URL?
+            if let assets = object["assets"] as? [[String: Any]] {
+                for asset in assets {
+                    if let name = asset["name"] as? String,
+                       name.hasSuffix(".ipa"),
+                       let link = asset["browser_download_url"] as? String {
+                        download = URL(string: link)
+                        break
+                    }
+                }
+            }
+            latest = AppRelease(
+                version: version,
+                title: object["name"] as? String ?? tag,
+                notes: object["body"] as? String ?? "",
+                pageURL: (object["html_url"] as? String).flatMap { URL(string: $0) },
+                downloadURL: download
+            )
+            lastChecked = Date()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 升级维护（保留配置，清缓存）
+
+enum AppMaintenance {
+    private static let lastVersionKey = "royl.lastLaunchedVersion"
+
+    /// 版本变化时清理缓存（保留环境配置、书签、历史、下载文件）
+    @MainActor
+    static func runIfNeeded() async {
+        let last = UserDefaults.standard.string(forKey: lastVersionKey)
+        let current = AppVersion.currentShort
+        guard last != current else { return }
+
+        purgeFileCaches()
+        await purgeWebCaches()
+        UserDefaults.standard.set(current, forKey: lastVersionKey)
+    }
+
+    /// 清掉 Library/Caches 与 tmp 下的文件
+    static func purgeFileCaches() {
+        let fileManager = FileManager.default
+        let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+        let tmp = fileManager.temporaryDirectory
+        for root in [caches, tmp].compactMap({ $0 }) {
+            guard let items = try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
+            for item in items {
+                // 只删除文件与子目录，保留根目录本身
+                try? fileManager.removeItem(at: item)
+            }
+        }
+    }
+
+    /// 清所有环境的 Web 缓存（不动 Cookie / localStorage / IndexedDB）
+    @MainActor
+    static func purgeWebCaches(profileStorageKeys: [String]? = nil) async {
+        let keys = profileStorageKeys ?? ProfileRepository.shared.load().map(\.storageKey)
+        let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeOfflineWebApplicationCache,
+            WKWebsiteDataTypeFetchCache
+        ]
+        let since = Date.distantPast
+        for key in keys {
+            guard let uuid = UUID(uuidString: key) else { continue }
+            let store = WKWebsiteDataStore(forIdentifier: uuid)
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                store.removeData(ofTypes: types, modifiedSince: since) {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    /// 清理单个环境的数据缓存（供设置页手动调用）
+    @MainActor
+    static func purgeWebCaches(profile: Profile) async {
+        await purgeWebCaches(profileStorageKeys: [profile.storageKey])
+    }
+}

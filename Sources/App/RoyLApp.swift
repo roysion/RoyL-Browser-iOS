@@ -9,6 +9,10 @@ struct RoyLApp: App {
             RootView()
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
+                .task {
+                    await AppMaintenance.runIfNeeded()
+                    await UpdateCenter.shared.check()
+                }
                 .tint(Color(red: 1.0, green: 0.45, blue: 0.22))
         }
     }
