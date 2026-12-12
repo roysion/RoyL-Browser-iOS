@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.6.12](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.12)**（iPhone / iOS 17.0+；本地 WebKit 注入 + 远端桌面 Chromium 双模式，全自主实现）
+**最新版本：[v0.6.13](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.13)**（iPhone / iOS 17.0+；远端模式支持多标签、下载、扩展，本地模式走 SSH/强制 IPv4 代理）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
