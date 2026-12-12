@@ -10,6 +10,14 @@ enum ProxyApplier {
     struct Result {
         let ok: Bool
         let message: String
+        /// 走本地 SOCKS 时记录实际端口，便于判断代理是否换过
+        let port: Int?
+
+        init(ok: Bool, message: String, port: Int? = nil) {
+            self.ok = ok
+            self.message = message
+            self.port = port
+        }
     }
 
     /// 统一入口：按代理协议 + IP 协议偏好决定是直连、原生代理，还是走 App 内置本地代理。
@@ -37,7 +45,8 @@ enum ProxyApplier {
                 return Result(
                     ok: true,
                     message: SSHTunnelManager.shared.status(key: tunnelKey)
-                        ?? "SSH 隧道已建立（127.0.0.1:\(localPort)）"
+                        ?? "SSH 隧道已建立（127.0.0.1:\(localPort)）",
+                    port: localPort
                 )
             } catch {
                 return Result(ok: false, message: error.localizedDescription)
@@ -60,7 +69,8 @@ enum ProxyApplier {
                 return Result(
                     ok: true,
                     message: LocalProxyManager.shared.status(key: tunnelKey)
-                        ?? "本地代理 127.0.0.1:\(localPort)"
+                        ?? "本地代理 127.0.0.1:\(localPort)",
+                    port: localPort
                 )
             } catch {
                 return Result(ok: false, message: error.localizedDescription)

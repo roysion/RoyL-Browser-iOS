@@ -85,15 +85,26 @@ final class BrowserEngine: NSObject, ObservableObject {
     // MARK: - 生命周期
 
     func prepare() async {
-        guard tabs.isEmpty else { return }
-        preparing = true
         lastError = nil
-
+        // 环境常驻时也要重新确认代理：SSH 隧道可能在后台被杀掉，
+        // store 里还指着已经不存在的本地端口，表现就是所有网站「无法连接」。
+        let previousPort = session.appliedProxyPort
+        preparing = tabs.isEmpty
         let proxy = await session.activateProxy()
         proxyMessage = proxy.message
+
         guard proxy.ok else {
             preparing = false
             lastError = proxy.message
+            return
+        }
+
+        if !tabs.isEmpty {
+            preparing = false
+            // 端口变了说明隧道重建过，旧页面的连接已经失效，重载一次
+            if session.appliedProxyPort != previousPort, let tab = activeTab, !tab.isStartPage {
+                tab.webView.reload()
+            }
             return
         }
 

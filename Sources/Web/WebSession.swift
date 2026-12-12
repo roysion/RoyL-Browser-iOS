@@ -9,6 +9,8 @@ final class WebSession {
     let store: WKWebsiteDataStore
     private(set) var proxyMessage: String = "直连"
     private(set) var proxyOK: Bool = true
+    /// 上一次应用到 store 的本地 SOCKS 端口（0 表示没走本地代理）
+    private(set) var appliedProxyPort: Int = 0
 
     init(profile: Profile) {
         self.profile = profile
@@ -61,6 +63,7 @@ final class WebSession {
         )
         proxyMessage = result.message
         proxyOK = result.ok
+        appliedProxyPort = result.port ?? 0
         return (result.ok, result.message)
     }
 

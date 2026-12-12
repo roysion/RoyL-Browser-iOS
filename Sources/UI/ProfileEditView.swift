@@ -456,7 +456,14 @@ struct ProfileEditView: View {
                 let localPort = try await SSHTunnelManager.shared.start(
                     key: key, host: host, port: port, username: user, password: pass
                 )
-                sshTestResult = "成功：本地 SOCKS5 127.0.0.1:\(localPort)，加密隧道已建立"
+                // 隧道建起来 ≠ 能带流量：再走一次 SOCKS 探测，把数据面的结果也报出来
+                let probe = await SOCKSProbe.check(port: localPort)
+                switch probe {
+                case let .success(code):
+                    sshTestResult = "成功：本地 SOCKS5 127.0.0.1:\(localPort)，出口探测 HTTP \(code)"
+                case let .failure(error):
+                    sshTestResult = "隧道已建立（127.0.0.1:\(localPort)），但通过隧道访问外网失败：\(error.localizedDescription)"
+                }
             } catch {
                 sshTestResult = "失败：\(error.localizedDescription)"
             }

@@ -208,6 +208,45 @@ final class SSHUpstream: SOCKSUpstream {
     }
 }
 
+// MARK: - 出口探测
+
+/// 通过本地 SOCKS5 端口发一个最小请求，确认隧道真的能把流量送出去。
+/// 只用来做诊断：隧道建立成功 ≠ 能带流量（转发被禁、上游不可达都会在数据面才暴露）。
+enum SOCKSProbe {
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    static func check(
+        port: Int,
+        target: String = "http://www.gstatic.com/generate_204",
+        timeout: TimeInterval = 8
+    ) async -> Result<Int, Error> {
+        guard let url = URL(string: target) else {
+            return .failure(Failure(message: "探测地址无效"))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.connectionProxyDictionary = [
+            "SOCKSEnable": 1,
+            "SOCKSProxy": "127.0.0.1",
+            "SOCKSPort": port,
+            "ExcludeSimpleHostnames": 0
+        ]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (_, response) = try await session.data(from: url)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            return .success(code)
+        } catch {
+            return .failure(Failure(message: error.localizedDescription))
+        }
+    }
+}
+
 // MARK: - 隧道
 
 /// 一条 SSH 隧道：SSH 连接 + 本地 SOCKS5（本地代理复用 LocalProxy）
