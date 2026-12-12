@@ -144,7 +144,13 @@ export class Session extends EventEmitter {
           await driver.insertText(message.text);
           return;
         case 'navigate':
-          await driver.navigate(message.url);
+          this.log('navigate', { id: this.id, url: String(message.url || '').slice(0, 200) });
+          try {
+            await driver.navigate(message.url);
+          } catch (err) {
+            this.log('navigate-error', { id: this.id, url: String(message.url || '').slice(0, 200), message: err.message });
+            this._send({ t: 'error', msg: `跳转失败：${err.message}` });
+          }
           return;
         case 'back':
           await driver.back();

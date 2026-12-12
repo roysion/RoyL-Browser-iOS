@@ -515,31 +515,21 @@ struct RemoteBrowserView: View {
                 guard client.connected, !pinching else { return }
 
                 if dragMode == .idle {
-                    if zoom > 1.01 {
-                        dragMode = .pan
-                        panStart = pan
-                    } else {
-                        dragMode = .tapCandidate
-                        lastPoint = value.startLocation
-                        scrollAccum = 0
-                    }
-                }
-
-                if dragMode == .pan {
-                    let next = CGSize(
-                        width: panStart.width + value.translation.width,
-                        height: panStart.height + value.translation.height
-                    )
-                    pan = clampPan(next, in: size)
-                    return
+                    dragMode = .tapCandidate
+                    lastPoint = value.startLocation
+                    scrollAccum = 0
+                    panStart = pan
                 }
 
                 let dx = value.location.x - lastPoint.x
                 let dy = value.location.y - lastPoint.y
                 let distance = hypot(value.translation.width, value.translation.height)
 
-                if dragMode == .tapCandidate && distance > 14 {
-                    if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                // 只有真的拖动了才切换成平移/滑动，轻点仍然保留下来当点击
+                if dragMode == .tapCandidate && distance > 10 {
+                    if zoom > 1.01 {
+                        dragMode = .pan
+                    } else if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
                         dragMode = .mouse
                         let point = normalized(value.startLocation, in: size)
                         client.send([
@@ -552,6 +542,12 @@ struct RemoteBrowserView: View {
                 }
 
                 switch dragMode {
+                case .pan:
+                    let next = CGSize(
+                        width: panStart.width + value.translation.width,
+                        height: panStart.height + value.translation.height
+                    )
+                    pan = clampPan(next, in: size)
                 case .mouse:
                     let point = normalized(value.location, in: size)
                     client.send(["t": "mouse", "type": "move", "x": Double(point.x), "y": Double(point.y), "button": "left"])
