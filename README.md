@@ -21,7 +21,7 @@
 
 ## 下载 / 安装
 
-**最新版本：[v0.6.5](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.5)**（iPhone / iOS 17.0+，远端模式支持缩放/平移、书签、页内查找、分享与画质切换，UA 固定桌面）
+**最新版本：[v0.6.6](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.6)**（iPhone / iOS 17.0+，远端模式支持下载、扩展、历史记录与 javascript:，另有缩放/书签/查找）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
