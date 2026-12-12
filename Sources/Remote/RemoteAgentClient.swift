@@ -48,6 +48,7 @@ enum RemoteError: LocalizedError {
     case badStatus(Int, String)
     case badPayload
     case timeout(String)
+    case conflict(String)
 
     var errorDescription: String? {
         switch self {
@@ -55,6 +56,7 @@ enum RemoteError: LocalizedError {
         case let .badStatus(code, body): return "agent 返回 \(code)：\(body.prefix(160))"
         case .badPayload: return "agent 返回的数据无法解析"
         case let .timeout(what): return "连接超时：\(what)"
+        case let .conflict(message): return message
         }
     }
 }
@@ -212,7 +214,11 @@ final class RemoteAgentClient: ObservableObject {
         let http = response as? HTTPURLResponse
         guard let code = http?.statusCode, (200..<300).contains(code) else {
             let body = String(data: data, encoding: .utf8) ?? ""
-            throw RemoteError.badStatus(http?.statusCode ?? -1, body)
+            if code == 409 {
+                // 环境真的正被另一个客户端占用；异常断开留下的空壳由 agent 自己回收
+                throw RemoteError.conflict("这个环境正在被另一个客户端使用。请先在另一台设备上断开，或等待 3 分钟自动释放。")
+            }
+            throw RemoteError.badStatus(code, body)
         }
         guard
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],

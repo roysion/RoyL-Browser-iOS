@@ -26,7 +26,7 @@ import { EventEmitter } from 'node:events';
  *     { t:'eval',    id, expr }
  */
 export class Session extends EventEmitter {
-  constructor({ id, name, profile, driver, log }) {
+  constructor({ id, name, profile, driver, log, idleMs = 180000 }) {
     super();
     this.id = id || randomUUID();
     this.name = name || profile?.name || this.id;
@@ -35,6 +35,8 @@ export class Session extends EventEmitter {
     this.log = log || (() => {});
     this.createdAt = Date.now();
     this.client = null;
+    this.idleMs = idleMs;
+    this._idleTimer = null;
     this.stats = { framesSent: 0, framesDropped: 0, inputs: 0, bytes: 0 };
     this._wire();
   }
@@ -75,6 +77,7 @@ export class Session extends EventEmitter {
       } catch {}
     }
     this.client = client;
+    this._cancelIdleTimer();
     this._send({
       t: 'ready',
       session: {
@@ -88,7 +91,33 @@ export class Session extends EventEmitter {
   }
 
   detach(client) {
-    if (this.client === client) this.client = null;
+    if (this.client !== client) return;
+    this.client = null;
+    this._scheduleIdleClose();
+  }
+
+  get online() {
+    return Boolean(this.client);
+  }
+
+  /// 没有客户端后开始倒计时，超时就回收 Chromium，避免异常断开把环境和内存一直占着
+  _scheduleIdleClose() {
+    this._cancelIdleTimer();
+    if (!this.idleMs || this.idleMs <= 0) return;
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      if (this.client) return;
+      this.log('session-idle-close', { id: this.id, idleMs: this.idleMs });
+      this.emit('idle-close');
+    }, this.idleMs);
+    if (typeof this._idleTimer.unref === 'function') this._idleTimer.unref();
+  }
+
+  _cancelIdleTimer() {
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
   }
 
   async handle(message) {
@@ -157,6 +186,7 @@ export class Session extends EventEmitter {
   }
 
   async close() {
+    this._cancelIdleTimer();
     try {
       await this.driver.close();
     } catch {}

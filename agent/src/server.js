@@ -54,7 +54,8 @@ export function createAgent(options = {}) {
     createDriver = null,
     browserPath = '',
     log = () => {},
-    name = 'royl-agent'
+    name = 'royl-agent',
+    idleMs = Number(process.env.ROYL_IDLE_MS || 180000)
   } = options;
 
   const sessions = new Map();
@@ -180,15 +181,30 @@ export function createAgent(options = {}) {
         const body = await readBody(req);
         const profile = body.profile || {};
         if (!profile.id) profile.id = `env-${Date.now()}`;
-        if (sessions.has(profile.id)) {
-          sendJSON(res, 409, { error: `环境 ${profile.id} 已在运行` });
-          return;
+        const existing = sessions.get(profile.id);
+        if (existing) {
+          if (existing.online) {
+            sendJSON(res, 409, { error: `环境 ${profile.id} 正在被另一个客户端使用` });
+            return;
+          }
+          // 上一次异常断开（App 被杀 / 断网）留下的空壳，直接回收重开
+          log('session-replace', { id: profile.id });
+          try {
+            await existing.close();
+          } catch {}
+          sessions.delete(profile.id);
         }
         log('create-session', { id: profile.id });
         const driver = await launchDriver(profile);
-        const session = new Session({ id: profile.id, name: profile.name, profile, driver, log });
+        const session = new Session({ id: profile.id, name: profile.name, profile, driver, log, idleMs });
         sessions.set(session.id, session);
         session.on('closed', () => sessions.delete(session.id));
+        session.on('idle-close', async () => {
+          sessions.delete(session.id);
+          try {
+            await session.close();
+          } catch {}
+        });
         sendJSON(res, 201, { session: session.toJSON(), wsPath: `/ws/${session.id}` });
         return;
       }

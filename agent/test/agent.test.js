@@ -76,10 +76,11 @@ class FakeDriver extends EventEmitter {
   }
 }
 
-async function startAgent() {
+async function startAgent(extra = {}) {
   const drivers = [];
   const agent = createAgent({
     token: TOKEN,
+    ...extra,
     createDriver: async (profile) => {
       const driver = new FakeDriver(profile);
       drivers.push(driver);
@@ -142,17 +143,27 @@ test('创建环境 → WebSocket 串流与输入 → 删除', async (t) => {
   assert.equal(createdBody.session.id, 'env-1');
   assert.equal(createdBody.wsPath, '/ws/env-1');
 
+  // 同一个 id、还没有客户端时，应当回收旧环境并重开，而不是 409
   const duplicate = await fetch(`${base}/api/sessions`, {
     method: 'POST',
     headers: authHeaders,
     body: JSON.stringify({ profile: { id: 'env-1' } })
   });
-  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.status, 201);
+  assert.equal(drivers.length, 2);
+  assert.equal(drivers[0].closed, true);
 
-  const driver = drivers[0];
+  const driver = drivers[1];
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/env-1?token=${TOKEN}`);
   await waitForMessage(ws, (m) => m.t === 'ready');
   assert.equal(driver.profile.id, 'env-1');
+
+  const busy = await fetch(`${base}/api/sessions`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ profile: { id: 'env-1' } })
+  });
+  assert.equal(busy.status, 409);
 
   driver.emitFrame(7);
   const frame = await waitForMessage(ws, (m) => m.t === 'frame');
@@ -181,6 +192,28 @@ test('创建环境 → WebSocket 串流与输入 → 删除', async (t) => {
   assert.equal(driver.closed, true);
   assert.equal(agent.sessions.size, 0);
   ws.close();
+});
+
+test('客户端异常断开后空闲超时会自动回收环境', async (t) => {
+  const { agent, drivers, base, port } = await startAgent({ idleMs: 80 });
+  t.after(() => agent.close());
+
+  await fetch(`${base}/api/sessions`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ profile: { id: 'env-idle' } })
+  });
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/env-idle?token=${TOKEN}`);
+  await waitForMessage(ws, (m) => m.t === 'ready');
+  assert.equal(agent.sessions.size, 1);
+
+  // 模拟 App 被杀：直接用 1006 断开，不发 DELETE
+  ws.terminate();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  assert.equal(agent.sessions.size, 0);
+  assert.equal(drivers[0].closed, true);
 });
 
 test('WebSocket 令牌错误 / 会话不存在会被拒绝', async (t) => {
