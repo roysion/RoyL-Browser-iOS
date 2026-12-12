@@ -109,8 +109,14 @@ final class RemoteAgentClient: ObservableObject {
     /// 等待画面通道 ready 的挂起点
     private var readyWaiter: CheckedContinuation<Void, Error>?
     private var readyTimeoutTask: Task<Void, Never>?
+    /// 记住最近一次连接参数，切回前台 / 断线后据此重建
+    private var lastConfig: RemoteAgentConfig?
+    private var lastProfile: Profile?
+    private var lastRetryAt: Date = .distantPast
 
     func connect(config: RemoteAgentConfig, profile: Profile) async {
+        lastConfig = config
+        lastProfile = profile
         await disconnect()
         goOffline()
         self.config = config
@@ -169,6 +175,27 @@ final class RemoteAgentClient: ObservableObject {
         waiter.resume(throwing: error)
     }
 
+    /// 切回前台 / 连接中断后重建会话；已连着就什么也不做
+    @discardableResult
+    func reconnectIfNeeded() async -> Bool {
+        if connected { return true }
+        guard let config = lastConfig, let profile = lastProfile else { return false }
+        await connect(config: config, profile: profile)
+        return connected
+    }
+
+    /// 断线后自动重试一次，避免用户手动点
+    private func scheduleAutoReconnect() {
+        guard let config = lastConfig, let profile = lastProfile else { return }
+        guard Date().timeIntervalSince(lastRetryAt) > 5 else { return }
+        lastRetryAt = Date()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard let self, !self.connected else { return }
+            await self.connect(config: config, profile: profile)
+        }
+    }
+
     private struct CreatedSession {
         let id: String
         let wsPath: String
@@ -210,10 +237,24 @@ final class RemoteAgentClient: ObservableObject {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: ["profile": remoteProfile])
 
-        let (data, response) = try await urlSession.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        var (data, response) = try await urlSession.data(for: request)
+        var status = (response as? HTTPURLResponse)?.statusCode ?? -1
+
+        if status == 409, let base = config.baseURL {
+            // 服务端还挂着这个环境（上次 App 被杀 / 断网留下的僵尸连接），踢掉再建一次
+            let sessionID = remoteProfile["id"] as? String
+                ?? (profile.storageKey.isEmpty ? profile.id.uuidString : profile.storageKey)
+            var delete = URLRequest(url: base.appendingPathComponent("api/sessions/\(sessionID)"))
+            delete.httpMethod = "DELETE"
+            delete.timeoutInterval = 10
+            delete.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+            _ = try? await urlSession.data(for: delete)
+
+            (data, response) = try await urlSession.data(for: request)
+            status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        }
+
         if status == 409 {
-            // 环境真的正被另一个客户端占用；异常断开留下的空壳由 agent 自己回收
             throw RemoteError.conflict("这个环境正在被另一个客户端使用。请先在另一台设备上断开，或等待 3 分钟自动释放。")
         }
         guard (200..<300).contains(status) else {
@@ -275,7 +316,13 @@ final class RemoteAgentClient: ObservableObject {
                     self.failReady(error)
                     self.goOffline()
                     self.status = "连接已断开"
-                    self.errorText = error.localizedDescription
+                    let nsError = error as NSError
+                    if nsError.domain == NSURLErrorDomain {
+                        self.errorText = "连接已断开（切到后台或网络切换导致）。正在自动重连，也可以点「重连」。"
+                        self.scheduleAutoReconnect()
+                    } else {
+                        self.errorText = error.localizedDescription
+                    }
                 }
             }
         }

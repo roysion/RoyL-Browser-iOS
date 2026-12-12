@@ -12,6 +12,7 @@ private enum RemoteDragMode {
 /// 远端 Chromium 的画面 + 触摸转发
 struct RemoteBrowserView: View {
     @ObservedObject var client: RemoteAgentClient
+    @Environment(\.scenePhase) private var scenePhase
     /// 当前环境标识，用于把远端导航记进本地历史
     var profileID: String
     var onClose: () -> Void
@@ -87,6 +88,12 @@ struct RemoteBrowserView: View {
         }
         .sheet(isPresented: $showExtensions) {
             RemoteExtensionsView(client: client)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 从后台回来时 socket 基本已经死了，重建会话而不是干等
+            if phase == .active {
+                Task { await client.reconnectIfNeeded() }
+            }
         }
     }
 
@@ -185,14 +192,33 @@ struct RemoteBrowserView: View {
             }
 
             if let error = client.errorText {
-                VStack {
+                VStack(spacing: 8) {
                     Spacer()
                     Text(error)
                         .font(.caption2)
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
                         .padding(10)
                         .background(Color.red.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
-                        .padding(12)
+                        .padding(.horizontal, 16)
+                    if !client.connected {
+                        HStack(spacing: 10) {
+                            Button {
+                                Task { await client.reconnectIfNeeded() }
+                            } label: {
+                                Label("重连", systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+
+                            Button("收起") { client.errorText = nil }
+                                .font(.caption)
+                                .buttonStyle(.bordered)
+                                .tint(.gray)
+                        }
+                        .padding(.bottom, 14)
+                    }
                 }
             }
         }
