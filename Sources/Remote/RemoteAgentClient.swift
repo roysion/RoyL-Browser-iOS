@@ -211,14 +211,14 @@ final class RemoteAgentClient: ObservableObject {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["profile": remoteProfile])
 
         let (data, response) = try await urlSession.data(for: request)
-        let http = response as? HTTPURLResponse
-        guard let code = http?.statusCode, (200..<300).contains(code) else {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        if status == 409 {
+            // 环境真的正被另一个客户端占用；异常断开留下的空壳由 agent 自己回收
+            throw RemoteError.conflict("这个环境正在被另一个客户端使用。请先在另一台设备上断开，或等待 3 分钟自动释放。")
+        }
+        guard (200..<300).contains(status) else {
             let body = String(data: data, encoding: .utf8) ?? ""
-            if code == 409 {
-                // 环境真的正被另一个客户端占用；异常断开留下的空壳由 agent 自己回收
-                throw RemoteError.conflict("这个环境正在被另一个客户端使用。请先在另一台设备上断开，或等待 3 分钟自动释放。")
-            }
-            throw RemoteError.badStatus(code, body)
+            throw RemoteError.badStatus(status, body)
         }
         guard
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
