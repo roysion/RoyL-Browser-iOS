@@ -20,6 +20,7 @@ struct RemoteBrowserView: View {
     @ObservedObject private var history = HistoryStore.shared
 
     @State private var addressField = ""
+    @FocusState private var addressFocused: Bool
     @State private var dragMode: RemoteDragMode = .idle
     @State private var lastPoint: CGPoint = .zero
     @State private var scrollAccum: CGFloat = 0
@@ -57,7 +58,8 @@ struct RemoteBrowserView: View {
         }
         .onChange(of: client.urlText) { _, newValue in
             guard !newValue.isEmpty else { return }
-            if newValue != addressField {
+            // 用户正在输入时不要覆盖，否则回车会跳回旧地址
+            if !addressFocused, newValue != addressField {
                 addressField = newValue
             }
             history.record(profileID: profileID, url: newValue, title: "")
@@ -111,11 +113,22 @@ struct RemoteBrowserView: View {
                 .keyboardType(.URL)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .focused($addressFocused)
                 .submitLabel(.go)
                 .onSubmit { submitAddress() }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            Button {
+                submitAddress()
+            } label: {
+                Image(systemName: "arrow.right.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 32, height: 32)
+                    .background(Color.white.opacity(0.08), in: Circle())
+            }
 
             Button {
                 client.reload()
@@ -606,17 +619,35 @@ struct RemoteBrowserView: View {
 
     private func submitAddress() {
         let input = addressField.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return }
+        addressFocused = false
+
         if input.lowercased().hasPrefix("javascript:") {
             let script = String(input.dropFirst("javascript:".count))
             client.send(["t": "eval", "id": "addrbar", "expr": script])
             return
         }
-        client.navigate(normalizedURL(input))
+
+        let target = normalizedURL(input)
+        // 回显真正要跳的地址，并把缩放归位，免得新页面还停在放大状态
+        addressField = target
+        if zoom > 1.01 { setZoom(1) }
+        client.navigate(target)
     }
 
     private func normalizedURL(_ input: String) -> String {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return text }
         if text.hasPrefix("http://") || text.hasPrefix("https://") { return text }
+
+        // about: / chrome: / data: / file: / view-source: 等原样交给远端，
+        // 否则会被拼成 https://about:blank 这类无效地址
+        let passthrough: Set<String> = ["about", "chrome", "data", "file", "view-source", "blob", "mailto", "tel"]
+        if let colon = text.firstIndex(of: ":") {
+            let scheme = text[text.startIndex..<colon].lowercased()
+            if passthrough.contains(scheme) { return text }
+        }
+
         if text.contains("."), !text.contains(" ") { return "https://\(text)" }
         let encoded = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
         return "https://www.bing.com/search?q=\(encoded)"
