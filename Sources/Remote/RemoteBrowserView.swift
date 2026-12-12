@@ -30,7 +30,7 @@ struct RemoteBrowserView: View {
     @State private var findText = ""
     @State private var showHistory = false
     @State private var showDownloads = false
-    @State private var showExtensions = false""
+    @State private var showExtensions = false
     @State private var quality: Double = 75
 
     // 本地缩放（放大画面本身，不改变远端页面）
