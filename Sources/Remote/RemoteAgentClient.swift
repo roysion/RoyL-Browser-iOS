@@ -82,6 +82,22 @@ struct RemoteDownload: Identifiable, Equatable {
     }
 }
 
+/// 远端浏览器里的一个标签页
+struct RemoteTarget: Identifiable, Equatable {
+    let targetId: String
+    let url: String
+    let title: String
+    let active: Bool
+
+    var id: String { targetId }
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if url.isEmpty || url == "about:blank" { return "新标签页" }
+        return URL(string: url)?.host ?? url
+    }
+}
+
 /// 远端已安装的扩展
 struct RemoteExtension: Identifiable, Equatable {
     let id: String
@@ -100,6 +116,7 @@ final class RemoteAgentClient: ObservableObject {
     @Published var viewport = CGSize(width: 1440, height: 900)
     @Published var errorText: String?
     @Published var logs: [String] = []
+    @Published var targets: [RemoteTarget] = []
 
     private var socket: URLSessionWebSocketTask?
     private let urlSession = URLSession(configuration: .default)
@@ -367,6 +384,24 @@ final class RemoteAgentClient: ObservableObject {
                 if logs.count > 100 { logs.removeFirst(logs.count - 100) }
             }
 
+        case "targets":
+            if let list = object["targets"] as? [[String: Any]] {
+                targets = list.compactMap { item in
+                    guard let targetId = item["targetId"] as? String else { return nil }
+                    return RemoteTarget(
+                        targetId: targetId,
+                        url: item["url"] as? String ?? "",
+                        title: item["title"] as? String ?? "",
+                        active: item["active"] as? Bool ?? false
+                    )
+                }
+            }
+
+        case "targetChanged":
+            if let url = object["url"] as? String, !url.isEmpty, url != "about:blank" {
+                urlText = url
+            }
+
         case "error":
             errorText = object["msg"] as? String
 
@@ -407,6 +442,18 @@ final class RemoteAgentClient: ObservableObject {
 
     func wheel(deltaY: Double, deltaX: Double = 0, x: Double = 0.5, y: Double = 0.5) {
         send(["t": "mouse", "type": "wheel", "x": x, "y": y, "deltaY": deltaY, "deltaX": deltaX])
+    }
+
+    func selectTarget(_ targetId: String) {
+        send(["t": "selectTarget", "targetId": targetId])
+    }
+
+    func openNewTarget(_ url: String = "about:blank") {
+        send(["t": "newTarget", "url": url])
+    }
+
+    func closeTarget(_ targetId: String) {
+        send(["t": "closeTarget", "targetId": targetId])
     }
 
     func navigate(_ url: String) {

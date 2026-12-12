@@ -274,3 +274,78 @@ struct RemoteExtensionsView: View {
         }
     }
 }
+
+// MARK: - 标签页
+
+struct RemoteTabsView: View {
+    @ObservedObject var client: RemoteAgentClient
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        client.openNewTarget()
+                    } label: {
+                        Label("新建标签页", systemImage: "plus.circle.fill")
+                    }
+                }
+
+                if client.targets.isEmpty {
+                    Section {
+                        Text("还没有标签，点上面新建一个")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("已打开 \(client.targets.count) 个") {
+                    ForEach(client.targets) { tab in
+                        Button {
+                            client.selectTarget(tab.targetId)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(tab.displayTitle)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(tab.url.isEmpty ? "about:blank" : tab.url)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if tab.active {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            if !tab.active {
+                                Button(role: .destructive) {
+                                    client.closeTarget(tab.targetId)
+                                } label: {
+                                    Label("关闭", systemImage: "xmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("标签页")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

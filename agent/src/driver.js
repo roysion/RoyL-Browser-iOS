@@ -46,6 +46,12 @@ export class ChromiumDriver extends EventEmitter {
     this.profile = profile || {};
     this.log = log || (() => {});
     this.viewport = { width: profile?.width || 1280, height: profile?.height || 800 };
+    /** 这个浏览器里的所有页面标签：targetId → { url, title } */
+    this.targets = new Map();
+    /** 切换过的上一个标签栈，back() 在无历史时回退到这里 */
+    this._targetHistory = [];
+    /** 正在切换 target，避免事件与主动调用互相打断 */
+    this._switching = false;
     this.closed = false;
     this.screencast = { enabled: true, quality: 60, maxWidth: 1280 };
     this._frameSeq = 0;
@@ -186,13 +192,32 @@ export class ChromiumDriver extends EventEmitter {
       });
     }
 
-    const { targetId } = await cdp.send('Target.createTarget', {
-      url: profile.startUrl || 'about:blank'
-    });
+    // 启动命令里已经带了 startUrl，Chrome 会自己开一个标签；直接复用它，
+    // 否则会多出一个重复标签（多一个渲染进程，这台小机器扛不住）。
+    let targetId = null;
+    const targets = await cdp.send('Target.getTargets').catch(() => null);
+    const existing = (targets?.targetInfos || []).find((item) => item.type === 'page');
+    if (existing) {
+      targetId = existing.targetId;
+    } else {
+      const created = await cdp.send('Target.createTarget', {
+        url: profile.startUrl || 'about:blank'
+      });
+      targetId = created.targetId;
+    }
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
 
     const driver = new ChromiumDriver({ child, cdp, sessionId, targetId, profile, log });
     driverRef = driver;
+
+    // 页面里的 target=_blank / window.open 会新建标签，不接管的话手机端就是"点了没反应"
+    cdp.on('Target.targetCreated', ({ targetInfo }) => driver._onTargetCreated(targetInfo));
+    cdp.on('Target.targetInfoChanged', ({ targetInfo }) => driver._onTargetInfoChanged(targetInfo));
+    cdp.on('Target.targetDestroyed', ({ targetId }) => driver._onTargetDestroyed(targetId));
+    await cdp
+      .send('Target.setDiscoverTargets', { discover: true })
+      .catch((err) => log('discover-error', { message: err.message }));
+
     await driver._setup();
     return driver;
   }
@@ -200,6 +225,14 @@ export class ChromiumDriver extends EventEmitter {
   async _setup() {
     const s = this.cdpSessionId;
     const cdp = this.cdp;
+
+    // 切过 target 的话，旧会话上的监听全部作废
+    for (const unsubscribe of this._unsubs) {
+      try {
+        unsubscribe();
+      } catch {}
+    }
+    this._unsubs = [];
 
     await cdp.send('Page.enable', {}, s);
     await cdp.send('Runtime.enable', {}, s);
@@ -363,11 +396,153 @@ export class ChromiumDriver extends EventEmitter {
 
   // ---------- 导航 ----------
 
+  // MARK: - 标签（target）管理
+
+  _recordTarget(targetInfo) {
+    if (!targetInfo || targetInfo.type !== 'page') return null;
+    const existing = this.targets.get(targetInfo.targetId) || {};
+    const next = {
+      targetId: targetInfo.targetId,
+      url: targetInfo.url || existing.url || '',
+      title: targetInfo.title || existing.title || '',
+      openerId: targetInfo.openerId || existing.openerId || '',
+      visited: existing.visited === true
+    };
+    this.targets.set(targetInfo.targetId, next);
+    return next;
+  }
+
+  listTargets() {
+    return [...this.targets.values()]
+      // 浏览器启动自带的空白标签：没访问过、也没被切过去过，就不显示
+      .filter((item) => {
+        if (item.targetId === this.targetId) return true;
+        if (item.visited) return true;
+        return Boolean(item.url) && item.url !== 'about:blank';
+      })
+      .map((item) => ({
+        targetId: item.targetId,
+        url: item.url,
+        title: item.title,
+        active: item.targetId === this.targetId
+      }));
+  }
+
+  _emitTargets() {
+    this.emit('targets', { targets: this.listTargets() });
+  }
+
+  async _onTargetCreated(targetInfo) {
+    if (!targetInfo || targetInfo.type !== 'page') return;
+    this._recordTarget(targetInfo);
+    if (targetInfo.targetId === this.targetId) {
+      this._emitTargets();
+      return;
+    }
+    this.log('target-created', {
+      targetId: targetInfo.targetId,
+      url: targetInfo.url,
+      opener: targetInfo.openerId || ''
+    });
+    this._emitTargets();
+
+    // 一个浏览器实例只服务一个会话，运行期新冒出来的页面标签一定是当前页面打开的
+    // （target=_blank / window.open）。不接管的话手机端点了链接就是"没反应"。
+    // Chrome 这个版本不返回 openerId，所以不能依赖它判断。
+    if (this._switching) return;
+    await this.switchTarget(targetInfo.targetId);
+  }
+
+  _onTargetInfoChanged(targetInfo) {
+    if (!targetInfo || targetInfo.type !== 'page') return;
+    this._recordTarget(targetInfo);
+    this._emitTargets();
+  }
+
+  _onTargetDestroyed(targetId) {
+    if (!this.targets.has(targetId)) return;
+    this.targets.delete(targetId);
+    this.log('target-destroyed', { targetId });
+    if (targetId === this.targetId) {
+      const fallback = [...this.targets.keys()][0];
+      if (fallback) {
+        this.switchTarget(fallback, { pushHistory: false }).catch(() => {});
+      } else {
+        this.emit('closed');
+      }
+      return;
+    }
+    this._emitTargets();
+  }
+
+  async switchTarget(targetId, { pushHistory = true } = {}) {
+    if (!targetId || targetId === this.targetId) return false;
+    const previous = { targetId: this.targetId };
+    this._switching = true;
+    try {
+      const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      await this.cdp.send('Page.stopScreencast', {}, this.cdpSessionId).catch(() => {});
+      if (pushHistory) this._targetHistory.push(previous);
+      const record = this.targets.get(targetId);
+      if (record) record.visited = true;
+      this.targetId = targetId;
+      this.cdpSessionId = sessionId;
+      await this._setup();
+      await this.setScreencast({
+        enabled: this.screencast.enabled,
+        quality: this.screencast.quality,
+        maxWidth: this.screencast.maxWidth
+      });
+      this._emitTargets();
+      this.emit('target-changed', { targetId, url: this.targets.get(targetId)?.url || '' });
+      this.log('target-switch', { targetId });
+      return true;
+    } catch (err) {
+      this.log('target-switch-error', { targetId, message: err.message });
+      return false;
+    } finally {
+      this._switching = false;
+    }
+  }
+
+  async newTarget(url = 'about:blank') {
+    try {
+      const { targetId } = await this.cdp.send('Target.createTarget', { url });
+      await this.switchTarget(targetId);
+      return targetId;
+    } catch (err) {
+      this.log('new-target-error', { message: err.message });
+      return null;
+    }
+  }
+
+  async closeTarget(targetId) {
+    if (!targetId || targetId === this.targetId) return false;
+    try {
+      await this.cdp.send('Target.closeTarget', { targetId });
+      return true;
+    } catch (err) {
+      this.log('close-target-error', { targetId, message: err.message });
+      return false;
+    }
+  }
+
   async navigate(url) {
     await this.cdp.send('Page.navigate', { url: String(url) }, this.cdpSessionId);
   }
 
   async back() {
+    const history = await this.cdp
+      .send('Page.getNavigationHistory', {}, this.cdpSessionId)
+      .catch(() => null);
+    if (history && history.currentIndex <= 0 && this._targetHistory.length > 0) {
+      // 当前标签没有可回退的历史：多半是从别的标签点链接过来的，退回原标签
+      const previous = this._targetHistory.pop();
+      if (previous && this.targets.has(previous.targetId)) {
+        await this.switchTarget(previous.targetId, { pushHistory: false });
+        return;
+      }
+    }
     await this.cdp.send('Runtime.evaluate', { expression: 'history.back()' }, this.cdpSessionId).catch(() => {});
   }
 

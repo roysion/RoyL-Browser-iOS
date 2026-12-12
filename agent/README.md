@@ -72,6 +72,9 @@ iPhone 端填「局域网地址 + 令牌」即可。令牌只用于局域网内�
 { "t": "dialog", "type": "alert", "message": "..." }   // 已自动确认，仅通知
 { "t": "eval",   "id": "x1", "value": 2 }
 { "t": "viewport", "viewport": {"width":390,"height":844} }
+{ "t": "targets", "targets": [{"targetId":"A1","url":"https://example.com/","title":"","active":true}] }
+{ "t": "targetChanged", "targetId": "A1", "url": "https://example.com/" }
+{ "t": "download", "type": "completed", "guid": "...", "filename": "a.pdf", "state": "completed" }
 { "t": "error",  "msg": "未知消息类型：xxx", "id": "x1" }
 ```
 
@@ -87,6 +90,9 @@ iPhone 端填「局域网地址 + 令牌」即可。令牌只用于局域网内�
 { "t": "resize",   "width": 390, "height": 844 }
 { "t": "screencast", "enabled": true, "quality": 55, "maxWidth": 900 }
 { "t": "eval",     "id": "x1", "expr": "document.title" }
+{ "t": "newTarget",   "url": "https://..." }          // 新开标签；页面里 target=_blank 的链接会自动接管
+{ "t": "selectTarget", "targetId": "A1" }             // 切换标签
+{ "t": "closeTarget",  "targetId": "A1" }             // 关闭非当前标签
 { "t": "ping",     "ts": 123 }
 ```
 

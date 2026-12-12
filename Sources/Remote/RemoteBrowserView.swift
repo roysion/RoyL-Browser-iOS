@@ -33,6 +33,7 @@ struct RemoteBrowserView: View {
     @State private var showHistory = false
     @State private var showDownloads = false
     @State private var showExtensions = false
+    @State private var showTabs = false
     @State private var quality: Double = 75
 
     // 本地缩放（放大画面本身，不改变远端页面）
@@ -88,6 +89,9 @@ struct RemoteBrowserView: View {
         }
         .sheet(isPresented: $showExtensions) {
             RemoteExtensionsView(client: client)
+        }
+        .sheet(isPresented: $showTabs) {
+            RemoteTabsView(client: client)
         }
         .onChange(of: scenePhase) { _, phase in
             // 从后台回来时 socket 基本已经死了，重建会话而不是干等
@@ -260,6 +264,7 @@ struct RemoteBrowserView: View {
             barButton("chevron.forward") { client.goForward() }
             barButton(isCurrentBookmarked ? "star.fill" : "star") { toggleBookmark() }
             barButton("doc.text.magnifyingglass") { showFind = true }
+            tabsButton
             moreMenu
             barButton("keyboard") { showKeyboard = true }
         }
@@ -271,6 +276,30 @@ struct RemoteBrowserView: View {
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .offset(y: -14)
+        }
+    }
+
+    private var tabsButton: some View {
+        Button {
+            showTabs = true
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "square.on.square")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                if client.targets.count > 1 {
+                    Text("\(client.targets.count)")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.orange, in: Capsule())
+                        .offset(x: -10, y: 8)
+                }
+            }
+            .contentShape(Rectangle())
         }
     }
 
@@ -320,6 +349,11 @@ struct RemoteBrowserView: View {
             }
 
             Section("更多") {
+                Button {
+                    showTabs = true
+                } label: {
+                    Label("标签页（\(client.targets.count)）", systemImage: "square.on.square")
+                }
                 Button {
                     showHistory = true
                 } label: {

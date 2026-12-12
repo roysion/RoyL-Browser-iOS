@@ -58,6 +58,8 @@ export class Session extends EventEmitter {
     this.driver.on('log', (entry) => this._send({ t: 'log', level: entry.level, text: entry.text }));
     this.driver.on('dialog', (dialog) => this._send({ t: 'dialog', type: dialog.type, message: dialog.message }));
     this.driver.on('download', (item) => this._send({ t: 'download', ...item }));
+    this.driver.on('targets', (payload) => this._send({ t: 'targets', ...payload }));
+    this.driver.on('target-changed', (payload) => this._send({ t: 'targetChanged', ...payload }));
     this.driver.on('closed', () => this.emit('closed'));
   }
 
@@ -88,6 +90,11 @@ export class Session extends EventEmitter {
         createdAt: this.createdAt
       }
     });
+    // 连接建立后补发当前标签列表
+    try {
+      const targets = typeof this.driver.listTargets === 'function' ? this.driver.listTargets() : [];
+      if (targets.length > 0) this._send({ t: 'targets', targets });
+    } catch {}
   }
 
   detach(client) {
@@ -142,6 +149,21 @@ export class Session extends EventEmitter {
         case 'text':
           this.stats.inputs += 1;
           await driver.insertText(message.text);
+          return;
+        case 'selectTarget':
+          if (typeof driver.switchTarget === 'function') {
+            await driver.switchTarget(String(message.targetId || ''));
+          }
+          return;
+        case 'newTarget':
+          if (typeof driver.newTarget === 'function') {
+            await driver.newTarget(message.url ? String(message.url) : 'about:blank');
+          }
+          return;
+        case 'closeTarget':
+          if (typeof driver.closeTarget === 'function') {
+            await driver.closeTarget(String(message.targetId || ''));
+          }
           return;
         case 'navigate':
           this.log('navigate', { id: this.id, url: String(message.url || '').slice(0, 200) });
