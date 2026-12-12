@@ -12,9 +12,12 @@ private enum RemoteDragMode {
 /// 远端 Chromium 的画面 + 触摸转发
 struct RemoteBrowserView: View {
     @ObservedObject var client: RemoteAgentClient
+    /// 当前环境标识，用于把远端导航记进本地历史
+    var profileID: String
     var onClose: () -> Void
 
     @ObservedObject private var bookmarks = BookmarkStore.shared
+    @ObservedObject private var history = HistoryStore.shared
 
     @State private var addressField = ""
     @State private var dragMode: RemoteDragMode = .idle
@@ -25,6 +28,9 @@ struct RemoteBrowserView: View {
     @State private var showBookmarks = false
     @State private var showFind = false
     @State private var findText = ""
+    @State private var showHistory = false
+    @State private var showDownloads = false
+    @State private var showExtensions = false""
     @State private var quality: Double = 75
 
     // 本地缩放（放大画面本身，不改变远端页面）
@@ -50,9 +56,11 @@ struct RemoteBrowserView: View {
             addressField = client.urlText
         }
         .onChange(of: client.urlText) { _, newValue in
-            if !newValue.isEmpty, newValue != addressField {
+            guard !newValue.isEmpty else { return }
+            if newValue != addressField {
                 addressField = newValue
             }
+            history.record(profileID: profileID, url: newValue, title: "")
         }
         .sheet(isPresented: $showKeyboard) {
             keyboardSheet
@@ -65,6 +73,18 @@ struct RemoteBrowserView: View {
         }
         .sheet(isPresented: $showFind) {
             findSheet
+        }
+        .sheet(isPresented: $showHistory) {
+            HistoryView(profileID: profileID) { url in
+                showHistory = false
+                client.navigate(url.absoluteString)
+            }
+        }
+        .sheet(isPresented: $showDownloads) {
+            RemoteDownloadsView(client: client)
+        }
+        .sheet(isPresented: $showExtensions) {
+            RemoteExtensionsView(client: client)
         }
     }
 
@@ -92,7 +112,7 @@ struct RemoteBrowserView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.go)
-                .onSubmit { client.navigate(normalizedURL(addressField)) }
+                .onSubmit { submitAddress() }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -257,6 +277,24 @@ struct RemoteBrowserView: View {
                     showBookmarks = true
                 } label: {
                     Label("书签列表", systemImage: "bookmark")
+                }
+            }
+
+            Section("更多") {
+                Button {
+                    showHistory = true
+                } label: {
+                    Label("历史记录", systemImage: "clock.arrow.circlepath")
+                }
+                Button {
+                    showDownloads = true
+                } label: {
+                    Label("下载", systemImage: "arrow.down.circle")
+                }
+                Button {
+                    showExtensions = true
+                } label: {
+                    Label("扩展", systemImage: "puzzlepiece.extension")
                 }
             }
 
@@ -564,6 +602,16 @@ struct RemoteBrowserView: View {
         let x = (base.x - offsetX) / drawWidth
         let y = (base.y - offsetY) / drawHeight
         return CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
+    }
+
+    private func submitAddress() {
+        let input = addressField.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.lowercased().hasPrefix("javascript:") {
+            let script = String(input.dropFirst("javascript:".count))
+            client.send(["t": "eval", "id": "addrbar", "expr": script])
+            return
+        }
+        client.navigate(normalizedURL(input))
     }
 
     private func normalizedURL(_ input: String) -> String {

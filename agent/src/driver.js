@@ -57,6 +57,7 @@ export class ChromiumDriver extends EventEmitter {
       profile = {},
       profileId = profile.id || `profile-${Date.now()}`,
       dataDir = path.join(process.cwd(), '.royl'),
+      downloads = null,
       log = () => {}
     } = options;
 
@@ -105,6 +106,11 @@ export class ChromiumDriver extends EventEmitter {
     if (profile.extraArgs && Array.isArray(profile.extraArgs)) {
       args.push(...profile.extraArgs.map(String));
     }
+    // 已安装的扩展（由 agent 侧注入，客户端传不了）
+    if (Array.isArray(profile.loadExtensions) && profile.loadExtensions.length > 0) {
+      const list = profile.loadExtensions.join(',');
+      args.push(`--load-extension=${list}`, `--disable-extensions-except=${list}`);
+    }
     // 服务器部署（无头 / 容器）通过环境变量追加参数，例如
     // ROYL_EXTRA_ARGS="--headless=new --no-sandbox --disable-dev-shm-usage"
     if (process.env.ROYL_EXTRA_ARGS) {
@@ -150,12 +156,47 @@ export class ChromiumDriver extends EventEmitter {
 
     const cdp = await new CDP(`ws://127.0.0.1:${devtools.port}${devtools.wsPath}`).connect();
 
+    // 下载：让 Chromium 用 guid 当文件名落盘，原始文件名记在 DownloadStore 里
+    let driverRef = null;
+    if (downloads) {
+      await cdp
+        .send('Browser.setDownloadBehavior', {
+          behavior: 'allowAndName',
+          downloadPath: downloads.dir,
+          eventsEnabled: true
+        })
+        .catch((err) => log('download-behavior-error', { message: err.message }));
+
+      cdp.on('Browser.downloadWillBegin', (params) => {
+        const item = downloads.begin(params.guid, {
+          url: params.url,
+          filename: params.suggestedFilename,
+          sessionId: profileId
+        });
+        log('download-begin', { guid: params.guid, filename: params.suggestedFilename });
+        driverRef?.emit('download', { type: 'begin', ...downloads.toJSON(item) });
+      });
+      cdp.on('Browser.downloadProgress', (params) => {
+        const item = downloads.progress(params.guid, {
+          state: params.state,
+          receivedBytes: params.receivedBytes,
+          totalBytes: params.totalBytes
+        });
+        if (!item) return;
+        if (params.state === 'completed' || params.state === 'canceled') {
+          log('download-' + params.state, { guid: params.guid, filename: item.filename });
+        }
+        driverRef?.emit('download', { type: params.state || 'progress', ...downloads.toJSON(item) });
+      });
+    }
+
     const { targetId } = await cdp.send('Target.createTarget', {
       url: profile.startUrl || 'about:blank'
     });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
 
     const driver = new ChromiumDriver({ child, cdp, sessionId, targetId, profile, log });
+    driverRef = driver;
     await driver._setup();
     return driver;
   }

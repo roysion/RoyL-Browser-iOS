@@ -116,6 +116,23 @@ systemctl enable --now caddy
 - 建议 TLS 跑通后把 agent 收回 `127.0.0.1`，公网只留 Caddy 一个入口。
 - 证书位置：`/var/lib/caddy/.local/share/caddy/certificates/`；Caddy 会自动续期。
 
+## 下载与扩展
+
+agent 侧已经接管这两件事，手机端只需要调用接口：
+
+- **下载**：启动时下发 `Browser.setDownloadBehavior`（`allowAndName`），Chromium 用 guid 落盘到
+  `/var/lib/royl-agent/downloads/`，原始文件名记在内存里，`GET /api/downloads/<guid>/file` 下载时通过
+  `Content-Disposition` 还原。记录超过 7 天会在下次启动时自动清理（`DownloadStore.sweep`），注意别让下载把盘吃满。
+- **扩展**：`POST /api/extensions` 传 `{"zipBase64": "..."}`，服务端解压到
+  `/var/lib/royl-agent/extensions/<id>/`，创建新环境时自动加 `--load-extension` + `--disable-extensions-except`。
+  只支持**解包后含 manifest.json 的 zip**，`.crx` 请先拆开。扩展在**下次创建环境**时生效，装完要断开重连。
+- 扩展依赖完整图形栈，必须用发行版 chromium（`--headless=new`）；`chrome-headless-shell` 会静默忽略扩展。
+
+```bash
+# 手工验证扩展是否真的注入
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/extensions
+```
+
 ## 常见问题
 
 | 现象 | 处理 |

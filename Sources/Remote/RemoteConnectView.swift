@@ -10,6 +10,7 @@ struct RemoteConnectView: View {
     @State private var selectedProfileID: UUID?
     @State private var busy = false
     @State private var showingBrowser = false
+    @State private var activeProfileKey = ""
 
     var body: some View {
         NavigationStack {
@@ -114,7 +115,7 @@ struct RemoteConnectView: View {
                 }
             }
             .fullScreenCover(isPresented: $showingBrowser) {
-                RemoteBrowserView(client: client) {
+                RemoteBrowserView(client: client, profileID: activeProfileKey) {
                     showingBrowser = false
                 }
             }
@@ -136,6 +137,7 @@ struct RemoteConnectView: View {
         config.save()
         busy = true
         client.errorText = nil
+        activeProfileKey = profile.storageKey.isEmpty ? profile.id.uuidString : profile.storageKey
         Task {
             await client.connect(config: config, profile: profile)
             busy = false

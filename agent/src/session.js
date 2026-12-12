@@ -55,6 +55,7 @@ export class Session extends EventEmitter {
     this.driver.on('title', (title) => this._send({ t: 'title', title }));
     this.driver.on('log', (entry) => this._send({ t: 'log', level: entry.level, text: entry.text }));
     this.driver.on('dialog', (dialog) => this._send({ t: 'dialog', type: dialog.type, message: dialog.message }));
+    this.driver.on('download', (item) => this._send({ t: 'download', ...item }));
     this.driver.on('closed', () => this.emit('closed'));
   }
 

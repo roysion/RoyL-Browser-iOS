@@ -59,6 +59,36 @@ enum RemoteError: LocalizedError {
     }
 }
 
+/// 远端下载记录
+struct RemoteDownload: Identifiable, Equatable {
+    let guid: String
+    let filename: String
+    let state: String
+    let receivedBytes: Int
+    let totalBytes: Int
+    let createdAt: Double
+
+    var id: String { guid }
+    var isFinished: Bool { state == "completed" }
+    var isRunning: Bool { state == "inProgress" }
+    var progress: Double {
+        guard totalBytes > 0 else { return 0 }
+        return min(1, Double(receivedBytes) / Double(totalBytes))
+    }
+    var sizeText: String {
+        let bytes = totalBytes > 0 ? totalBytes : receivedBytes
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+/// 远端已安装的扩展
+struct RemoteExtension: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let version: String
+    let manifestVersion: Int
+}
+
 @MainActor
 final class RemoteAgentClient: ObservableObject {
     @Published var connected = false
@@ -373,5 +403,93 @@ final class RemoteAgentClient: ObservableObject {
         request.timeoutInterval = 10
         request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
         _ = try? await urlSession.data(for: request)
+    }
+
+    // MARK: - 下载
+
+    private func authorizedRequest(_ path: String, method: String = "GET") throws -> URLRequest {
+        guard let base = config.baseURL else { throw RemoteError.invalidHost }
+        var request = URLRequest(url: base.appendingPathComponent(path))
+        request.httpMethod = method
+        request.timeoutInterval = 30
+        request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    func fetchDownloads() async throws -> [RemoteDownload] {
+        let (data, _) = try await urlSession.data(for: try authorizedRequest("api/downloads"))
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = object["downloads"] as? [[String: Any]] else {
+            throw RemoteError.badPayload
+        }
+        return list.compactMap { item in
+            guard let guid = item["guid"] as? String else { return nil }
+            return RemoteDownload(
+                guid: guid,
+                filename: item["filename"] as? String ?? guid,
+                state: item["state"] as? String ?? "",
+                receivedBytes: item["receivedBytes"] as? Int ?? 0,
+                totalBytes: item["totalBytes"] as? Int ?? 0,
+                createdAt: item["createdAt"] as? Double ?? 0
+            )
+        }
+    }
+
+    /// 把远端文件下载到本地临时目录，返回可直接分享的文件 URL
+    func saveDownload(_ item: RemoteDownload) async throws -> URL {
+        let request = try authorizedRequest("api/downloads/\(item.guid)/file")
+        let (temp, response) = try await urlSession.download(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw RemoteError.badStatus(http.statusCode, "下载失败")
+        }
+        let safeName = item.filename.isEmpty ? "\(item.guid).bin" : item.filename
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: temp, to: dest)
+        return dest
+    }
+
+    // MARK: - 扩展
+
+    func fetchExtensions() async throws -> [RemoteExtension] {
+        let (data, _) = try await urlSession.data(for: try authorizedRequest("api/extensions"))
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = object["extensions"] as? [[String: Any]] else {
+            throw RemoteError.badPayload
+        }
+        return list.compactMap { item in
+            guard let id = item["id"] as? String else { return nil }
+            return RemoteExtension(
+                id: id,
+                name: item["name"] as? String ?? id,
+                version: item["version"] as? String ?? "0",
+                manifestVersion: item["manifestVersion"] as? Int ?? 3
+            )
+        }
+    }
+
+    func installExtension(zipData: Data) async throws -> String {
+        var request = try authorizedRequest("api/extensions", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 120
+        let body: [String: Any] = ["zipBase64": zipData.base64EncodedString()]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await urlSession.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw RemoteError.badStatus(http.statusCode, text)
+        }
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return object?["note"] as? String ?? "已安装"
+    }
+
+    func deleteExtension(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let request = try authorizedRequest("api/extensions/\(encoded)", method: "DELETE")
+        let (data, response) = try await urlSession.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw RemoteError.badStatus(http.statusCode, text)
+        }
     }
 }

@@ -33,16 +33,7 @@ const log = (event, detail) => {
   console.log(`[${stamp}] ${event}${extra}`);
 };
 
-const agent = createAgent({ token, dataDir, log, createDriver: (profile) =>
-  // 延迟 import，保证 --help 之类不触发浏览器探测
-  import('./driver.js').then(({ ChromiumDriver }) =>
-    ChromiumDriver.launch({
-      profile: browserPath ? { ...profile, browserPath } : profile,
-      dataDir,
-      log
-    })
-  )
-});
+const agent = createAgent({ token, dataDir, log, browserPath });
 
 const detected = browserPath || findBrowser();
 

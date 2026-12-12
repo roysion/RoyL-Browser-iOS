@@ -1,18 +1,21 @@
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { ChromiumDriver } from './driver.js';
 import { Session } from './session.js';
+import { DownloadStore } from './downloads.js';
+import { ExtensionStore } from './extensions.js';
 
 const JSON_LIMIT = 2 * 1024 * 1024;
 
-function readBody(req) {
+function readBody(req, limit = JSON_LIMIT) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > JSON_LIMIT) {
+      if (size > limit) {
         reject(new Error('请求体过大'));
         req.destroy();
         return;
@@ -48,13 +51,28 @@ export function createAgent(options = {}) {
   const {
     token = null,
     dataDir = path.join(process.cwd(), '.royl'),
-    createDriver = (profile) => ChromiumDriver.launch({ profile, dataDir, log }),
+    createDriver = null,
+    browserPath = '',
     log = () => {},
     name = 'royl-agent'
   } = options;
 
   const sessions = new Map();
   const startedAt = Date.now();
+  const downloads = new DownloadStore(path.join(dataDir, 'downloads'));
+  const extensions = new ExtensionStore(path.join(dataDir, 'extensions'));
+  downloads.sweep();
+
+  // 统一在这里启动浏览器：扩展、下载、浏览器路径都从 agent 侧注入，
+  // 避免调用方自己传 createDriver 时漏掉这些能力。
+  const launchDriver = createDriver || ((profile) =>
+    ChromiumDriver.launch({
+      profile: { ...profile, loadExtensions: extensions.paths() },
+      dataDir,
+      downloads,
+      browserPath,
+      log
+    }));
 
   const authorized = (req, url) => {
     if (!token) return true;
@@ -97,6 +115,60 @@ export function createAgent(options = {}) {
     }
 
     try {
+
+      if (url.pathname === '/api/downloads' && req.method === 'GET') {
+        sendJSON(res, 200, { downloads: downloads.list(url.searchParams.get('sessionId') || undefined) });
+        return;
+      }
+
+      const downloadFile = url.pathname.match(/^\/api\/downloads\/([^/]+)\/file$/);
+      if (downloadFile && req.method === 'GET') {
+        const guid = decodeURIComponent(downloadFile[1]);
+        const file = downloads.pathFor(guid);
+        if (!file) {
+          sendJSON(res, 404, { error: '文件不存在或已被清理' });
+          return;
+        }
+        const stat = fs.statSync(file);
+        const meta = downloads.meta(guid);
+        const filename = meta?.filename || `${guid}.bin`;
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': stat.size,
+          'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+        });
+        fs.createReadStream(file).pipe(res);
+        return;
+      }
+
+      if (url.pathname === '/api/extensions' && req.method === 'GET') {
+        sendJSON(res, 200, {
+          extensions: extensions.list().map(({ path: _ignored, ...rest }) => rest)
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/extensions' && req.method === 'POST') {
+        const body = await readBody(req, 32 * 1024 * 1024);
+        const encoded = String(body.zipBase64 || '');
+        if (!encoded) throw new Error('缺少 zipBase64');
+        const installed = extensions.install(Buffer.from(encoded, 'base64'));
+        const { path: _ignored, ...rest } = installed;
+        log('extension-install', { id: rest.id, name: rest.name });
+        sendJSON(res, 201, {
+          extension: rest,
+          note: '已安装。扩展在下次创建远端环境时生效，请先断开再重新连接。'
+        });
+        return;
+      }
+
+      const extensionMatch = url.pathname.match(/^\/api\/extensions\/([^/]+)$/);
+      if (extensionMatch && req.method === 'DELETE') {
+        extensions.remove(decodeURIComponent(extensionMatch[1]));
+        sendJSON(res, 200, { ok: true });
+        return;
+      }
+
       if (url.pathname === '/api/sessions' && req.method === 'GET') {
         sendJSON(res, 200, {
           sessions: [...sessions.values()].map((session) => session.toJSON())
@@ -113,7 +185,7 @@ export function createAgent(options = {}) {
           return;
         }
         log('create-session', { id: profile.id });
-        const driver = await createDriver(profile);
+        const driver = await launchDriver(profile);
         const session = new Session({ id: profile.id, name: profile.name, profile, driver, log });
         sessions.set(session.id, session);
         session.on('closed', () => sessions.delete(session.id));
