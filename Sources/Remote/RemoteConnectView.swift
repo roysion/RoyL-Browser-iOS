@@ -78,7 +78,7 @@ struct RemoteConnectView: View {
                         }
                     }
                 } footer: {
-                    Text("监听时区、语言、UA 与代理会一起下发给远端 Chromium。")
+                    Text("监听时区、语言、代理会一起下发给远端 Chromium；UA 一律按桌面处理（服务器上跑的是桌面 Chromium，下发移动版 UA 会自相矛盾）。")
                 }
 
                 Section {

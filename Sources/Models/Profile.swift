@@ -143,6 +143,26 @@ struct Profile: Identifiable, Codable, Hashable {
         return Self.userAgent(os: os, chromeVersion: chromeVersion)
     }
 
+    /// 远端模式跑的是服务器上的桌面 Chromium，下发移动版 UA 会制造「移动 UA + 桌面引擎」的新矛盾。
+    /// 所以远端一律按桌面处理：选了桌面系统就沿用，选了移动系统就换成同版本的 Windows Chrome。
+    var remoteUserAgent: String {
+        if uaMode == "custom", !customUA.isEmpty {
+            return Self.looksMobile(customUA)
+                ? Self.userAgent(os: "Windows", chromeVersion: chromeVersion)
+                : customUA
+        }
+        if isMobile || os == "iOS" {
+            return Self.userAgent(os: "Windows", chromeVersion: chromeVersion)
+        }
+        return effectiveUA
+    }
+
+    static func looksMobile(_ ua: String) -> Bool {
+        let lower = ua.lowercased()
+        return lower.contains("iphone") || lower.contains("ipad") || lower.contains("ipod")
+            || lower.contains("android") || lower.contains("mobile")
+    }
+
     var platform: String {
         switch os {
         case "macOS": return "MacIntel"

@@ -6,6 +6,7 @@ private enum RemoteDragMode {
     case tapCandidate
     case mouse
     case scroll
+    case pan
 }
 
 /// 远端 Chromium 的画面 + 触摸转发
@@ -13,12 +14,28 @@ struct RemoteBrowserView: View {
     @ObservedObject var client: RemoteAgentClient
     var onClose: () -> Void
 
+    @ObservedObject private var bookmarks = BookmarkStore.shared
+
     @State private var addressField = ""
     @State private var dragMode: RemoteDragMode = .idle
     @State private var lastPoint: CGPoint = .zero
     @State private var scrollAccum: CGFloat = 0
     @State private var typingText = ""
     @State private var showKeyboard = false
+    @State private var showBookmarks = false
+    @State private var showFind = false
+    @State private var findText = ""
+    @State private var quality: Double = 75
+
+    // 本地缩放（放大画面本身，不改变远端页面）
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var gestureZoom: CGFloat = 1
+    @State private var panStart: CGSize = .zero
+    /// 双指缩放期间不要让单指手势误发点击
+    @State private var pinching = false
+
+    private let maxZoom: CGFloat = 4
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +57,18 @@ struct RemoteBrowserView: View {
         .sheet(isPresented: $showKeyboard) {
             keyboardSheet
         }
+        .sheet(isPresented: $showBookmarks) {
+            BookmarksView { url in
+                showBookmarks = false
+                client.navigate(url.absoluteString)
+            }
+        }
+        .sheet(isPresented: $showFind) {
+            findSheet
+        }
     }
+
+    // MARK: - 顶部地址栏
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -84,6 +112,8 @@ struct RemoteBrowserView: View {
         .background(Color(red: 0.06, green: 0.07, blue: 0.10))
     }
 
+    // MARK: - 画面
+
     private func screen(size: CGSize) -> some View {
         ZStack {
             Color.black
@@ -93,6 +123,8 @@ struct RemoteBrowserView: View {
                     .interpolation(.medium)
                     .scaledToFit()
                     .frame(width: size.width, height: size.height)
+                    .scaleEffect(zoom)
+                    .offset(pan)
             } else {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white)
@@ -100,6 +132,23 @@ struct RemoteBrowserView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            if zoom > 1.01 {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Text(String(format: "%.1f×", zoom))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                    }
+                    Spacer()
+                }
+                .padding(8)
+                .allowsHitTesting(false)
             }
 
             if let error = client.errorText {
@@ -115,19 +164,45 @@ struct RemoteBrowserView: View {
             }
         }
         .frame(width: size.width, height: size.height)
+        .clipped()
         .contentShape(Rectangle())
         .gesture(remoteGesture(in: size))
+        .simultaneousGesture(magnifyGesture)
     }
+
+    private var magnifyGesture: some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { value in
+                pinching = true
+                zoom = min(maxZoom, max(1, gestureZoom * value.magnification))
+                if zoom <= 1.01 {
+                    pan = .zero
+                }
+            }
+            .onEnded { _ in
+                zoom = min(maxZoom, max(1, zoom))
+                if zoom <= 1.01 {
+                    zoom = 1
+                    pan = .zero
+                }
+                gestureZoom = zoom
+                // 等这一轮触摸序列结束再恢复单指手势
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    pinching = false
+                }
+            }
+    }
+
+    // MARK: - 底栏
 
     private var toolbar: some View {
         HStack(spacing: 0) {
             barButton("chevron.backward") { client.goBack() }
             barButton("chevron.forward") { client.goForward() }
-            barButton("xmark.square") { client.stop() }
+            barButton(isCurrentBookmarked ? "star.fill" : "star") { toggleBookmark() }
+            barButton("doc.text.magnifyingglass") { showFind = true }
+            moreMenu
             barButton("keyboard") { showKeyboard = true }
-            barButton("arrow.up.left.and.arrow.down.right") {
-                client.send(["t": "screencast", "enabled": true, "quality": 75, "maxWidth": 1440])
-            }
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
@@ -137,6 +212,87 @@ struct RemoteBrowserView: View {
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .offset(y: -14)
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Section("缩放") {
+                Button {
+                    setZoom(zoom + 1)
+                } label: {
+                    Label("放大", systemImage: "plus.magnifyingglass")
+                }
+                Button {
+                    setZoom(zoom - 1)
+                } label: {
+                    Label("缩小", systemImage: "minus.magnifyingglass")
+                }
+                Button {
+                    setZoom(1)
+                } label: {
+                    Label("重置缩放", systemImage: "arrow.counterclockwise")
+                }
+                .disabled(zoom <= 1.001 && pan == .zero)
+            }
+
+            Section("画质") {
+                qualityButton("流畅", 45)
+                qualityButton("均衡", 75)
+                qualityButton("清晰", 90)
+            }
+
+            Section {
+                Button {
+                    UIPasteboard.general.string = currentURL
+                } label: {
+                    Label("复制链接", systemImage: "doc.on.doc")
+                }
+                if let url = URL(string: currentURL), url.scheme?.hasPrefix("http") == true {
+                    ShareLink(item: url) {
+                        Label("分享链接", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Button {
+                    showBookmarks = true
+                } label: {
+                    Label("书签列表", systemImage: "bookmark")
+                }
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    Task {
+                        await client.disconnect()
+                        onClose()
+                    }
+                } label: {
+                    Label("断开连接", systemImage: "wifi.slash")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Color.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private func qualityButton(_ title: String, _ value: Double) -> some View {
+        Button {
+            quality = value
+            client.send([
+                "t": "screencast", "enabled": true,
+                "quality": Int(value), "maxWidth": 1440
+            ])
+        } label: {
+            if abs(quality - value) < 0.1 {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
         }
     }
 
@@ -150,6 +306,107 @@ struct RemoteBrowserView: View {
                 .contentShape(Rectangle())
         }
     }
+
+    // MARK: - 缩放控制
+
+    private func setZoom(_ value: CGFloat) {
+        let next = min(maxZoom, max(1, value))
+        withAnimation(.easeOut(duration: 0.18)) {
+            zoom = next
+            gestureZoom = next
+            if next <= 1.01 {
+                pan = .zero
+            }
+        }
+    }
+
+    private func clampPan(_ value: CGSize, in size: CGSize) -> CGSize {
+        let limitX = max(0, size.width * (zoom - 1) / 2) + 40
+        let limitY = max(0, size.height * (zoom - 1) / 2) + 40
+        // 画面上下的黑边也算进可拖动范围
+        return CGSize(
+            width: min(limitX, max(-limitX, value.width)),
+            height: min(limitY, max(-limitY, value.height))
+        )
+    }
+
+    // MARK: - 书签
+
+    private var currentURL: String {
+        let text = client.urlText.isEmpty ? addressField : client.urlText
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isCurrentBookmarked: Bool {
+        let url = currentURL
+        guard !url.isEmpty else { return false }
+        return bookmarks.contains(url)
+    }
+
+    private func toggleBookmark() {
+        let url = currentURL
+        guard url.hasPrefix("http") else { return }
+        if bookmarks.contains(url) {
+            bookmarks.remove(url: url)
+        } else {
+            bookmarks.add(url: url, title: "")
+        }
+    }
+
+    // MARK: - 页内查找
+
+    private var findSheet: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                TextField("在页面内查找", text: $findText)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { remoteFind(findText, backwards: false) }
+                HStack(spacing: 10) {
+                    Button {
+                        remoteFind(findText, backwards: true)
+                    } label: {
+                        Label("上一个", systemImage: "chevron.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        remoteFind(findText, backwards: false)
+                    } label: {
+                        Label("下一个", systemImage: "chevron.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .disabled(findText.isEmpty)
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("页内查找")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showFind = false }
+                }
+            }
+        }
+        .presentationDetents([.height(240)])
+    }
+
+    private func remoteFind(_ text: String, backwards: Bool) {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        let escaped = query
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: " ")
+        let expr = "window.find(\"\(escaped)\", false, \(backwards ? "true" : "false"), true, false, false, false)"
+        client.send(["t": "eval", "id": "find", "expr": expr])
+    }
+
+    // MARK: - 键盘
 
     private var keyboardSheet: some View {
         NavigationStack {
@@ -204,11 +461,26 @@ struct RemoteBrowserView: View {
     private func remoteGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { value in
-                guard client.connected else { return }
+                guard client.connected, !pinching else { return }
+
                 if dragMode == .idle {
-                    dragMode = .tapCandidate
-                    lastPoint = value.startLocation
-                    scrollAccum = 0
+                    if zoom > 1.01 {
+                        dragMode = .pan
+                        panStart = pan
+                    } else {
+                        dragMode = .tapCandidate
+                        lastPoint = value.startLocation
+                        scrollAccum = 0
+                    }
+                }
+
+                if dragMode == .pan {
+                    let next = CGSize(
+                        width: panStart.width + value.translation.width,
+                        height: panStart.height + value.translation.height
+                    )
+                    pan = clampPan(next, in: size)
+                    return
                 }
 
                 let dx = value.location.x - lastPoint.x
@@ -249,13 +521,19 @@ struct RemoteBrowserView: View {
                 lastPoint = value.location
             }
             .onEnded { value in
+                let finishedMode = dragMode
                 defer {
                     dragMode = .idle
                     scrollAccum = 0
                 }
-                guard client.connected else { return }
+
+                if finishedMode == .pan {
+                    panStart = pan
+                    return
+                }
+                guard client.connected, !pinching else { return }
                 let point = normalized(value.location, in: size)
-                switch dragMode {
+                switch finishedMode {
                 case .tapCandidate:
                     client.tap(x: Double(point.x), y: Double(point.y))
                 case .mouse:
@@ -266,18 +544,25 @@ struct RemoteBrowserView: View {
             }
     }
 
+    /// 把视图坐标换算成远端视口的归一化坐标，需要先抵消本地缩放与平移
     private func normalized(_ point: CGPoint, in size: CGSize) -> CGPoint {
         let viewport = client.viewport
         guard viewport.width > 0, viewport.height > 0, size.width > 0, size.height > 0 else {
             return CGPoint(x: 0.5, y: 0.5)
         }
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let base = CGPoint(
+            x: (point.x - pan.width - center.x) / zoom + center.x,
+            y: (point.y - pan.height - center.y) / zoom + center.y
+        )
+
         let scale = min(size.width / viewport.width, size.height / viewport.height)
         let drawWidth = viewport.width * scale
         let drawHeight = viewport.height * scale
         let offsetX = (size.width - drawWidth) / 2
         let offsetY = (size.height - drawHeight) / 2
-        let x = (point.x - offsetX) / drawWidth
-        let y = (point.y - offsetY) / drawHeight
+        let x = (base.x - offsetX) / drawWidth
+        let y = (base.y - offsetY) / drawHeight
         return CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
     }
 

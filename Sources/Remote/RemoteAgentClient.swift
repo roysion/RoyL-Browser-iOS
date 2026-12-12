@@ -158,7 +158,7 @@ final class RemoteAgentClient: ObservableObject {
             "height": config.height,
             "timezone": profile.timezone,
             "locale": profile.language,
-            "userAgent": profile.effectiveUA,
+            "userAgent": profile.remoteUserAgent,
             "startUrl": profile.homepage.isEmpty ? "https://www.bing.com" : profile.homepage
         ]
         if !config.browserPath.trimmingCharacters(in: .whitespaces).isEmpty {
