@@ -364,11 +364,6 @@ struct SettingsView: View {
                             Label("GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right")
                         }
                     }
-                    if let url = URL(string: "https://github.com/Virtual-Browser/VirtualBrowser") {
-                        Link(destination: url) {
-                            Label("上游 VirtualBrowser（Chromium 内核）", systemImage: "link")
-                        }
-                    }
                 }
             }
             .navigationTitle("设置")

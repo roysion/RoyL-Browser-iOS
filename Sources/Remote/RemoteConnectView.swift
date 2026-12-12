@@ -46,13 +46,6 @@ struct RemoteConnectView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     HStack {
-                        Text("VirtualBrowser workerId")
-                        Spacer()
-                        TextField("可选", text: $config.workerId)
-                            .multilineTextAlignment(.trailing)
-                            .keyboardType(.numberPad)
-                    }
-                    HStack {
                         Text("视口")
                         Spacer()
                         TextField("1440", value: $config.width, format: .number)
@@ -68,7 +61,7 @@ struct RemoteConnectView: View {
                 } header: {
                     Text("远端引擎")
                 } footer: {
-                    Text("填 workerId 时会把参数转成上游 VirtualBrowser 的 --worker-id，指纹由那个引擎决定。")
+                    Text("浏览器路径留空时由 agent 自动探测系统里的 Chrome / Chromium。")
                 }
 
                 Section {

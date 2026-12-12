@@ -20,8 +20,7 @@ function env(name) {
 /**
  * 找一个可用的 Chromium 内核：
  *   1. ROYL_BROWSER 环境变量
- *   2. VirtualBrowser（上游项目）的默认安装路径
- *   3. 系统 Chrome / Chromium / Edge
+ *   2. 系统 Chrome / Chromium / Edge
  */
 export function findBrowser() {
   const candidates = [];
@@ -36,10 +35,6 @@ export function findBrowser() {
     const programFiles = env('ProgramFiles') || 'C:\\Program Files';
     const programFilesX86 = env('ProgramFiles(x86)') || 'C:\\Program Files (x86)';
     push(
-      `${programFiles}\\VirtualBrowser\\Chrome-bin\\VirtualBrowser.exe`,
-      `${programFilesX86}\\VirtualBrowser\\Chrome-bin\\VirtualBrowser.exe`,
-      local ? `${local}\\VirtualBrowser\\Chrome-bin\\VirtualBrowser.exe` : null,
-      'D:\\VirtualBrowser\\Chrome-bin\\VirtualBrowser.exe',
       `${programFiles}\\Google\\Chrome\\Application\\chrome.exe`,
       `${programFilesX86}\\Google\\Chrome\\Application\\chrome.exe`,
       local ? `${local}\\Google\\Chrome\\Application\\chrome.exe` : null,
@@ -48,7 +43,6 @@ export function findBrowser() {
     );
   } else if (isMac) {
     push(
-      '/Applications/VirtualBrowser.app/Contents/MacOS/VirtualBrowser',
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       '/Applications/Chromium.app/Contents/MacOS/Chromium',
       '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
@@ -79,7 +73,7 @@ export function findBrowser() {
   return null;
 }
 
-/** 每个环境一个独立的 user-data-dir，等价于上游的 Workers/<id> */
+/** 每个环境一个独立的 user-data-dir */
 export function profileDataDir(dataDir, profileId) {
   const safe = String(profileId || 'default').replace(/[^a-zA-Z0-9._-]/g, '_');
   return path.join(dataDir, 'profiles', safe);

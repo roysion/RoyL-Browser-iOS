@@ -4,7 +4,7 @@
 
 <h1 align="center">RoyL 浏览器 · RoyL-Browser-iOS</h1>
 
-<p align="center">把 <a href="https://github.com/Virtual-Browser/VirtualBrowser">VirtualBrowser</a> 的「多环境指纹隔离」带到 iPhone。</p>
+<p align="center">在 iPhone 上做多环境指纹隔离：本地走 WebKit 注入，远端跑真桌面 Chromium。</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/iOS-17.0%2B-black" alt="iOS 17+">
@@ -15,13 +15,13 @@
 
 > **一句话**：这是一个用 SwiftUI + WKWebView 重写的 iOS 指纹浏览器。每个环境拥有独立的 Cookie / 缓存 / 存储、独立的 UA / 时区 / 语言 / Canvas / WebGL / Audio 指纹、独立的代理出口。
 >
-> ⚠️ **重要前提**：iOS 上所有 App 都只能用 WebKit 内核，**无法运行 Chromium**。所以这不是 "VirtualBrowser 的 iOS 移植版"（上游引擎是闭源 Chromium fork，没有源码可移植），而是在 WebKit 上重新实现同类的指纹隔离能力。详见 [docs/FEASIBILITY.md](docs/FEASIBILITY.md)。
+> ⚠️ **重要前提**：iOS 上第三方 App 只能用 WebKit 内核，**无法运行 Chromium**，也拿不到 TLS / HTTP2 / 字体表这些底层特征。所以本项目给了两条路：**本地模式**在 WebKit + JS 注入层做指纹隔离；**远端模式**把真正的桌面 Chromium 放在服务器上，手机只做画面与输入。取舍依据见 [docs/FEASIBILITY.md](docs/FEASIBILITY.md)。
 
 ---
 
 ## 下载 / 安装
 
-**最新版本：[v0.6.11](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.11)**（iPhone / iOS 17.0+；远端模式功能齐全并支持断线自动重连，SSH 代理带出口探测）
+**最新版本：[v0.6.12](https://github.com/roysion/RoyL-Browser-iOS/releases/tag/v0.6.12)**（iPhone / iOS 17.0+；本地 WebKit 注入 + 远端桌面 Chromium 双模式，全自主实现）
 
 用 [Sideloadly](https://sideloadly.io/) 或 AltStore 以你自己的 Apple ID 签名安装即可，详细步骤见 [docs/INSTALL.md](docs/INSTALL.md)。
 
@@ -52,19 +52,6 @@
 | GitHub Actions 出未签名 IPA | ✅ 已实现 |
 | 远端 Chromium agent（真 Chromium 指纹，Node 22 + CDP 串流） | ✅ 已实现（见 [agent/](agent/)） |
 | iOS 端远端连接界面（画面 / 触摸 / 键盘 / 地址栏） | ✅ 已实现 |
-
-## 为什么需要"重写"而不是"移植"
-
-上游 [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/VirtualBrowser) 仓库里只有**前端**：
-
-| 仓库内容 | 说明 |
-|---|---|
-| `server/` | Vue 2 + Element UI 的浏览器内置管理界面，通过 `chrome.send` 调原生层 |
-| `worker/` | Vue 3 单页，指纹自测 / 环境配置页 |
-| `automation/` | Playwright 调用示例，`executablePath` 指向 `VirtualBrowser.exe` |
-| **指纹引擎** | **不在仓库里**。发布物是 `.exe` / `.dmg` / `.deb`，改写逻辑全部在闭源 Chromium fork 的 C++ 层 |
-
-也就是说：真正值钱的那部分没有开源，iOS 版只能重新实现。本仓库就是这份重新实现。
 
 ## 能力边界（如实说明）
 
@@ -132,7 +119,7 @@ cd agent && npm install && npm start
 # 终端会打印 http://192.168.x.x:8765 和令牌，填到 iPhone 端即可
 ```
 
-它把一台电脑上的 Chromium（或上游 `VirtualBrowser.exe`）按环境启动，用 CDP 把画面串流给手机、
+它把一台电脑上的 Chromium 按环境启动，用 CDP 把画面串流给手机、
 把触摸/键盘转发回浏览器，指纹与代理完全由那个 Chromium 负责。协议与字段见 [agent/README.md](agent/README.md)。
 
 **Debian / Ubuntu 一键部署**（服务器常开，手机远程用真 Chromium）：
@@ -160,7 +147,7 @@ agent/                  远端 Chromium agent（Node 22，零构建，仅依赖 
   src/                  CDP 客户端 / 驱动 / 会话 / HTTP+WS 服务
   test/                 11 个用例（协议 + 坐标换算 + 认证注入 + 串流回执）
 docs/
-  FEASIBILITY.md        上游源码分析 + iOS 可行性论证
+  FEASIBILITY.md        iOS 技术约束与方案取舍论证
 scripts/
   make_icon.py          图标生成（纯标准库）
 ```
@@ -201,7 +188,7 @@ scripts/
 - [x] v0.1 多环境 + 指纹注入 + 独立代理 + 未签名 IPA
 - [x] v0.2 SSH 代理：App 内建 SSH 隧道（NIOSSH 直连转发），本地 SOCKS5 交给 WebKit
 - [ ] v0.2 按 IP 自动匹配时区 / 语言（IP 地理库）
-- [x] v0.3 远端 Chromium agent：Windows/macOS 上跑 `agent/`，通过 CDP 串流操作真正的 Chromium，可直接驱动上游 `VirtualBrowser.exe`（`workerId` → `--worker-id`），获得 100% 一致的 Chromium 指纹
+- [x] v0.3 远端 Chromium agent：Windows/macOS/Linux 上跑 `agent/`，通过 CDP 串流操作真正的 Chromium，获得与桌面一致的 Chromium 指纹
 - [x] v0.3 iOS 端接入远端 agent：设置里填地址与令牌，画面按归一化坐标转发触摸，横向拖拽=鼠标拖选，纵向拖拽=滚轮
 - [ ] v0.5 IP 协议强制（自动 / IPv4 / IPv6）：把 WebView 流量改道到内置 SOCKS5，由 App 控制 DNS 解析与连接
 - [ ] v0.5 SSH 公钥认证 / 跳板机；远端模式音频转发、多客户端、TLS 隧道
@@ -219,5 +206,4 @@ scripts/
 
 ## 致谢
 
-- [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/VirtualBrowser)：问题域与功能参考（BSD-3-Clause）
 - [FingerprintJS](https://fingerprintjs.github.io/fingerprintjs/) / [BrowserLeaks](https://browserleaks.com/) / [CreepJS](https://github.com/abrahamjuliot/creepjs)：指纹验证工具

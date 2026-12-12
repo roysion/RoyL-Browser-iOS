@@ -51,7 +51,6 @@ console.log(`  浏览器   : ${detected || '未找到（启动环境时会报错
 console.log(`  数据目录 : ${dataDir}`);
 console.log('');
 console.log('  手机端连接地址 = 局域网地址，令牌填上面的令牌。');
-console.log('  如使用上游 VirtualBrowser 引擎，profile.workerId 会转成 --worker-id 参数。');
 console.log('');
 
 const shutdown = async () => {

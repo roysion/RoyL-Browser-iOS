@@ -108,9 +108,9 @@ enum DNSResolver {
     }
 }
 
-// MARK: - 上游连接抽象
+// MARK: - 出口连接抽象
 
-/// 一条可读写字节的上游连接（直连 / SSH 通道）
+/// 一条可读写的出口连接（直连 / SSH 通道）
 final class UpstreamHandle {
     let channel: Channel
     private let writer: (ByteBuffer) -> Void
@@ -134,7 +134,7 @@ protocol SOCKSUpstream: AnyObject {
     func open(host: String, port: Int, local: Channel) -> EventLoopFuture<UpstreamHandle>
 }
 
-/// 直连上游：自己解析 DNS（可强制 IPv4/IPv6），按顺序尝试地址
+/// 直连出口：自己解析 DNS（可强制 IPv4/IPv6），按顺序尝试地址
 final class DirectUpstream: SOCKSUpstream {
     let family: Int32?
     private var fallbackTried = false
@@ -222,7 +222,7 @@ final class DirectUpstream: SOCKSUpstream {
     }
 }
 
-/// 上游 → 本地（纯字节）
+/// 出口 → 本地（纯字节）
 final class ByteRelayHandler: ChannelInboundHandler {
     typealias InboundIn = ByteBuffer
 

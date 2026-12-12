@@ -1,10 +1,10 @@
 # RoyL 远端 Chromium agent
 
-把**电脑上的真 Chromium**（或上游 VirtualBrowser 引擎）变成 iPhone 可远程操作的环境：
+把**电脑上的真 Chromium**变成 iPhone 可远程操作的环境：
 iPhone 只负责显示画面和转发输入，指纹、代理、Cookie 全部由电脑上的 Chromium 决定。
 
 ```
-iPhone (RoyL 浏览器)  ──HTTP/WebSocket──▶  agent (Node 22)  ──CDP──▶  Chromium / VirtualBrowser.exe
+iPhone (RoyL 浏览器)  ──HTTP/WebSocket──▶  agent (Node 22)  ──CDP──▶  Chromium
         画布 + 触摸                           串流 + 输入                 真正的指纹引擎
 ```
 
@@ -26,7 +26,7 @@ cd agent
 npm install          # 只依赖 ws
 npm start            # 默认 0.0.0.0:8765，随机生成令牌并打印
 
-# 指定浏览器（不填则自动探测 Chrome / Chromium / Edge / VirtualBrowser）
+# 指定浏览器（不填则自动探测 Chrome / Chromium / Edge）
 npm start -- --browser "C:\Program Files\Google\Chrome\Application\chrome.exe"
 # 或
 ROYL_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm start
@@ -44,44 +44,12 @@ RoyL 远端 Chromium agent 已启动
 
 iPhone 端填「局域网地址 + 令牌」即可。令牌只用于局域网内的简单鉴权，**不要把 8765 端口暴露到公网**；需要外网访问请走 Tailscale / WireGuard / frp + TLS 之类的隧道。
 
-### 用上游 VirtualBrowser 引擎
-
-在环境 JSON 里加 `workerId`（会转成上游的 `--worker-id=N` 启动参数），`browserPath` 指向
-`VirtualBrowser.exe`，即复用了上游项目现成的指纹引擎：
-
-```json
-{
-  "id": "env-1",
-  "browserPath": "D:\\VirtualBrowser\\Chrome-bin\\VirtualBrowser.exe",
-  "workerId": 1,
-  "width": 1440,
-  "height": 900,
-  "timezone": "America/New_York",
-  "locale": "en-US",
-  "proxy": { "protocol": "SOCKS5", "host": "1.2.3.4", "port": 1080, "username": "u", "password": "p" }
-}
-```
-
-## REST API
-
-所有 `/api/sessions*` 接口需要 `Authorization: Bearer <token>`（WebSocket 用 `?token=`）。
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/health` | 健康检查，**不需要令牌** |
-| GET | `/api/sessions` | 列出运行中的环境 |
-| POST | `/api/sessions` | 创建环境，body `{ profile }`，返回 `{ session, wsPath }` |
-| GET | `/api/sessions/:id` | 单个环境状态 |
-| POST | `/api/sessions/:id/navigate` | body `{ url }` |
-| DELETE | `/api/sessions/:id` | 关闭环境（同时杀掉浏览器进程） |
-
 ### profile 字段
 
 | 字段 | 说明 |
 |---|---|
 | `id` | 环境标识，同时决定 `user-data-dir`（`<dataDir>/profiles/<id>`），**一个环境一个目录** |
 | `browserPath` | Chromium 可执行文件，缺省自动探测 |
-| `workerId` | 传给上游 VirtualBrowser 引擎的 `--worker-id` |
 | `width` / `height` | 视口（会同时设置 `Emulation.setDeviceMetricsOverride`） |
 | `timezone` / `locale` | `Emulation.setTimezoneOverride` / `setLocaleOverride` |
 | `userAgent` | `--user-agent` |

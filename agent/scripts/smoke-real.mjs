@@ -14,7 +14,7 @@ const token = 'smoke-token';
 const browserPath = process.env.ROYL_BROWSER || findBrowser();
 
 if (!browserPath) {
-  console.error('未找到 Chromium：请设置 ROYL_BROWSER 指向 chrome.exe / Chromium / VirtualBrowser.exe');
+  console.error('未找到 Chromium：请设置 ROYL_BROWSER 指向 chrome.exe / chromium');
   process.exit(2);
 }
 console.log('使用浏览器:', browserPath);

@@ -2,7 +2,7 @@ import Foundation
 import NIOCore
 import NIOPosix
 
-/// 本地 SOCKS5 服务：把 WebKit 的流量交给某个上游（直连 / SSH 通道）。
+/// 本地 SOCKS5 服务：把 WebKit 的流量交给某个出口（直连 / SSH 通道）。
 /// WebKit 只认 HTTP CONNECT 与 SOCKS5，所以这是给 iOS 补网络策略的统一入口。
 final class LocalProxy {
     private let group: EventLoopGroup
@@ -41,7 +41,7 @@ final class LocalProxy {
     }
 }
 
-/// SOCKS5（仅 CONNECT）→ 上游
+/// SOCKS5（仅 CONNECT）→ 出口
 final class LocalSOCKS5Handler: ChannelInboundHandler {
     typealias InboundIn = ByteBuffer
 
@@ -169,7 +169,7 @@ final class LocalSOCKS5Handler: ChannelInboundHandler {
     private func open(context: ChannelHandlerContext, host: String, port: Int) {
         connectTimeout = context.eventLoop.scheduleTask(in: .seconds(30)) { [weak self] in
             guard let self, self.state == .connecting else { return }
-            self.fail(context: context, reason: "上游连接超时（\(host):\(port)）")
+            self.fail(context: context, reason: "连接超时（\(host):\(port)）")
         }
 
         upstream.open(host: host, port: port, local: context.channel).whenComplete { [weak self] result in

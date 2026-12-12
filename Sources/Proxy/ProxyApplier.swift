@@ -77,7 +77,7 @@ enum ProxyApplier {
             }
         }
 
-        // 4) 上游代理 + 强制协议族：先把代理主机解析成目标协议族的 IP
+        // 4) 外部代理 + 强制协议族：先把代理主机解析成目标协议族的 IP
         do {
             let resolved = try resolveProxyHost(settings, preference: preference)
             return apply(resolved, to: store)

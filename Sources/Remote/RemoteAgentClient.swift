@@ -7,7 +7,6 @@ struct RemoteAgentConfig: Codable, Equatable {
     var port: Int = 8765
     var token: String = ""
     var browserPath: String = ""
-    var workerId: String = ""
     var width: Int = 1440
     var height: Int = 900
     /// 由 Caddy 等反代终止 TLS 时打开；旧配置没有这个字段，nil 按关闭处理。
@@ -222,9 +221,6 @@ final class RemoteAgentClient: ObservableObject {
         ]
         if !config.browserPath.trimmingCharacters(in: .whitespaces).isEmpty {
             remoteProfile["browserPath"] = config.browserPath.trimmingCharacters(in: .whitespaces)
-        }
-        if let workerId = Int(config.workerId) {
-            remoteProfile["workerId"] = workerId
         }
         if profile.proxy.isUsable {
             remoteProfile["proxy"] = [

@@ -117,7 +117,7 @@ final class SSHChildRelayHandler: ChannelInboundHandler {
     }
 }
 
-// MARK: - 上游：SSH direct-tcpip
+// MARK: - 出口：SSH direct-tcpip
 
 /// 把本地 SOCKS5 请求转成 SSH `direct-tcpip` 通道。
 /// 指定 IP 协议族时，域名在**手机侧**按该族解析后传 IP 字面量给 sshd，
@@ -211,7 +211,7 @@ final class SSHUpstream: SOCKSUpstream {
 // MARK: - 出口探测
 
 /// 通过本地 SOCKS5 端口发一个最小请求，确认隧道真的能把流量送出去。
-/// 只用来做诊断：隧道建立成功 ≠ 能带流量（转发被禁、上游不可达都会在数据面才暴露）。
+/// 只用来做诊断：隧道建立成功 ≠ 能带流量（转发被禁、出口不可达都会在数据面才暴露）。
 enum SOCKSProbe {
     struct Failure: LocalizedError {
         let message: String

@@ -34,7 +34,7 @@ function proxyCredentials(proxy) {
 
 /**
  * 一个 Chromium 实例 = 一个浏览器环境。
- * 指纹由 Chromium 自身（或上游 VirtualBrowser 引擎）决定，这里只负责启动、串流与输入。
+ * 指纹由 Chromium 自身决定，这里只负责启动、串流与输入。
  */
 export class ChromiumDriver extends EventEmitter {
   constructor({ child, cdp, sessionId, targetId, profile, log }) {
@@ -98,10 +98,6 @@ export class ChromiumDriver extends EventEmitter {
     if (profile.timezone) {
       // 通过 CDP 设置更可靠，这里保留标记位
       args.push('--disable-features=CalculateNativeWinOcclusion');
-    }
-    // 上游 VirtualBrowser 引擎的启动参数
-    if (profile.workerId !== undefined && profile.workerId !== null) {
-      args.push(`--worker-id=${profile.workerId}`);
     }
     if (profile.extraArgs && Array.isArray(profile.extraArgs)) {
       args.push(...profile.extraArgs.map(String));
