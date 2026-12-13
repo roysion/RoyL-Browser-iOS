@@ -6,6 +6,7 @@ import { ChromiumDriver } from './driver.js';
 import { Session } from './session.js';
 import { DownloadStore } from './downloads.js';
 import { ExtensionStore } from './extensions.js';
+import { sweepProfiles } from './housekeeping.js';
 
 const JSON_LIMIT = 2 * 1024 * 1024;
 
@@ -55,7 +56,10 @@ export function createAgent(options = {}) {
     browserPath = '',
     log = () => {},
     name = 'royl-agent',
-    idleMs = Number(process.env.ROYL_IDLE_MS || 180000)
+    idleMs = Number(process.env.ROYL_IDLE_MS || 180000),
+    profileMaxAgeDays = Number(process.env.ROYL_PROFILE_MAX_AGE_DAYS || 14),
+    profilesMaxMB = Number(process.env.ROYL_PROFILES_MAX_MB || 600),
+    housekeepingMs = Number(process.env.ROYL_HOUSEKEEPING_MS || 6 * 60 * 60 * 1000)
   } = options;
 
   const sessions = new Map();
@@ -66,6 +70,27 @@ export function createAgent(options = {}) {
 
   // 统一在这里启动浏览器：扩展、下载、浏览器路径都从 agent 侧注入，
   // 避免调用方自己传 createDriver 时漏掉这些能力。
+  const runHousekeeping = () => {
+    try {
+      sweepProfiles({
+        dataDir,
+        activeIds: [...sessions.keys()],
+        maxAgeDays: profileMaxAgeDays,
+        maxMB: profilesMaxMB,
+        log
+      });
+      downloads.sweep();
+    } catch (err) {
+      log('housekeeping-error', { message: err.message });
+    }
+  };
+
+  // 启动 90 秒后跑一次，之后定期跑（unref 不影响进程退出）
+  const bootTimer = setTimeout(runHousekeeping, 90 * 1000);
+  if (typeof bootTimer.unref === 'function') bootTimer.unref();
+  const housekeepingTimer = setInterval(runHousekeeping, housekeepingMs);
+  if (typeof housekeepingTimer.unref === 'function') housekeepingTimer.unref();
+
   const launchDriver = createDriver || ((profile) =>
     ChromiumDriver.launch({
       profile: { ...profile, loadExtensions: extensions.paths() },
@@ -307,6 +332,8 @@ export function createAgent(options = {}) {
       });
     },
     async close() {
+      clearInterval(housekeepingTimer);
+      clearTimeout(bootTimer);
       for (const session of sessions.values()) {
         await session.close();
       }

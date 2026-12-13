@@ -102,6 +102,24 @@ iPhone 端填「局域网地址 + 令牌」即可。令牌只用于局域网内�
 - **丢帧优先**：客户端消费不过来时直接丢帧（`stats.framesDropped`），不堆积内存。
 - **单客户端**：同一个环境只服务一个客户端，新连接会踢掉旧连接（`4000 replaced`）。
 
+## 磁盘自动回收
+
+每个环境一个 `user-data-dir`，长期使用会累积。agent 自带回收：
+
+```bash
+ROYL_PROFILE_MAX_AGE_DAYS=14   # 超过 N 天没动过的环境目录直接删（0 = 关闭按时间回收）
+ROYL_PROFILES_MAX_MB=600       # 所有环境目录的总上限，超了按最久未用删
+ROYL_HOUSEKEEPING_MS=21600000  # 巡检间隔，默认 6 小时；启动 90 秒后先跑一次
+```
+
+正在运行的会话对应的目录永远不会被删。每次真正删了东西才写一条 `profile-swept` 日志：
+
+```
+profile-swept {"removed":["env-3(120MB/expired)"],"freedMB":120,"keptMB":253,"activeKept":[]}
+```
+
+下载记录另有自己的 7 天清理（`DownloadStore.sweep`）。
+
 ## 代理说明
 
 - **HTTP / HTTPS / SOCKS5**：直接交给 Chromium `--proxy-server`，账号密码通过 CDP `Fetch.authRequired` 注入，不依赖系统代理设置。

@@ -133,6 +133,18 @@ agent 侧已经接管这两件事，手机端只需要调用接口：
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/extensions
 ```
 
+## 磁盘回收
+
+服务器往往只有几十 G，远端浏览器每个环境一个 `user-data-dir`，时间长了会吃满。agent 自带两级回收：
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `ROYL_PROFILE_MAX_AGE_DAYS` | 14 | 超过 N 天没动过的环境目录直接删 |
+| `ROYL_PROFILES_MAX_MB` | 600 | 环境目录总量上限，超了按最久未用删 |
+| `ROYL_HOUSEKEEPING_MS` | 6h | 巡检间隔（启动 90 秒后先跑一次） |
+
+运行中的会话不会被回收。手工清理时也可以直接删 `/var/lib/royl-agent/profiles/` 下不要的环境目录。
+
 ## 常见问题
 
 | 现象 | 处理 |
